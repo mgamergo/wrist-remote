@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   isWorkingStatus,
   REPLY_MAX_CONSECUTIVE_ERRORS,
-  REPLY_START_GRACE_MS,
   REPLY_WATCH_LIMIT_MS,
   startReplyWatch,
   stepReplyWatch,
@@ -31,12 +30,22 @@ describe("stepReplyWatch", () => {
     });
   });
 
-  test("ignores a stale idle status with the old reply during the start grace period", () => {
+  test("never reports the previous answer as the new reply", () => {
     const watch = startReplyWatch(0, "old answer");
     expect(stepReplyWatch(watch, result("idle", "old answer"), 4000).kind).toBe("continue");
-    expect(stepReplyWatch(watch, result("idle", "old answer"), REPLY_START_GRACE_MS).kind).toBe(
-      "ready"
+    expect(stepReplyWatch(watch, result("idle", "old answer"), 60000).kind).toBe("continue");
+    const ran = { ...watch, sawWorking: true };
+    expect(stepReplyWatch(ran, result("idle", "old answer"), 60000).kind).toBe("continue");
+    expect(stepReplyWatch(watch, result("idle", "old answer"), REPLY_WATCH_LIMIT_MS).kind).toBe(
+      "timeout"
     );
+  });
+
+  test("without a baseline, waits for a working status before accepting a reply", () => {
+    const watch = startReplyWatch(0, undefined);
+    expect(stepReplyWatch(watch, result("idle", "existing answer"), 4000).kind).toBe("continue");
+    const ran = { ...watch, sawWorking: true };
+    expect(stepReplyWatch(ran, result("idle", "new answer"), 8000).kind).toBe("ready");
   });
 
   test("a new reply counts even if no working status was ever seen", () => {

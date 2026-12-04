@@ -273,7 +273,7 @@ function startWatching(): void {
   stopWatching();
   deliveredAt = Date.now();
   watchPhase = "delivered";
-  replyWatch = startReplyWatch(deliveredAt, baseline ?? null);
+  replyWatch = startReplyWatch(deliveredAt, baseline);
   later(() => {
     watchPhase = "thinking";
     render();

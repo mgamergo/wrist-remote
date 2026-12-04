@@ -11,6 +11,12 @@ describe("replyBody", () => {
     expect(replyBody("   ", "")).toBe("No reply text yet (unknown).");
   });
 
+  test("marks the reply as the previous one while the thread is still working", () => {
+    expect(replyBody("old answer", "running")).toBe(
+      "Still running. Latest reply so far:\n\nold answer"
+    );
+  });
+
   test("caps very long replies", () => {
     expect(replyBody("x".repeat(2000), "idle").length).toBe(1500);
   });
