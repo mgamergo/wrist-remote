@@ -1,23 +1,71 @@
 import { BasePage } from "@zeppos/zml/base-page";
-import { px } from "@zos/utils";
 import type { ZmlRequester } from "../../transport/zml-transport";
-import { formatStatus } from "../lib/status-view";
-import type { WidgetHandle } from "../ui";
-import { button, COLORS, rpc, setText, text, title } from "../ui";
+import { ease, sweepAngles } from "../lib/motion-math";
+import { PALETTE } from "../lib/palette";
+import type { StatusSummary } from "../lib/status-view";
+import { summarizeStatus } from "../lib/status-view";
+import { rpc } from "../ui/chrome";
+import { ticker } from "../ui/motion";
+import type { ArcHandle, WidgetHandle } from "../ui/widgets";
+import { arc, line, onTap, setText, setVisible } from "../ui/widgets";
+
+type Ring = { track: ArcHandle; fill: ArcHandle; duration: number };
 
 let page: ZmlRequester | null = null;
-let body: WidgetHandle | null = null;
+let rings: Ring[] = [];
+let hostname: WidgetHandle | null = null;
+let uptime: WidgetHandle | null = null;
+let legend: WidgetHandle[] = [];
+
+function ring(radius: number, color: number, duration: number): Ring {
+  const track = arc(240, 240, radius, 18, PALETTE.track, 0, 359.5);
+  const fill = arc(240, 240, radius, 18, color, 270, 270);
+  setVisible(fill.widget, false);
+  return { track, fill, duration };
+}
+
+/** Rings sweep in from 12 o'clock with an ease-out curve when fresh data arrives. */
+function sweep(fractions: Array<number | null>): void {
+  const started = Date.now();
+  rings.forEach((r, i) => {
+    setVisible(r.fill.widget, (fractions[i] ?? 0) > 0);
+  });
+  ticker.add((now) => {
+    let running = false;
+    rings.forEach((r, i) => {
+      const target = fractions[i] ?? 0;
+      if (target <= 0) return;
+      const t = (now - started) / r.duration;
+      if (t < 1) running = true;
+      const angles = sweepAngles(target * ease("easeout", t));
+      r.fill.setAngles(angles.start, angles.end);
+    });
+    return running;
+  });
+}
+
+function show(summary: StatusSummary): void {
+  if (hostname) setText(hostname, summary.hostname, PALETTE.text);
+  if (uptime) setText(uptime, summary.uptime, PALETTE.grey);
+  const [battery, memory, load] = legend;
+  if (battery)
+    setText(battery, summary.batteryText, summary.battery === null ? PALETTE.grey : PALETTE.accent);
+  if (memory) setText(memory, summary.memoryText);
+  if (load) setText(load, summary.loadText);
+  sweep([summary.battery, summary.memory, summary.load]);
+}
 
 function refresh(): void {
-  if (!page || !body) return;
-  setText(body, "Loading…", COLORS.text);
+  if (!page) return;
+  if (hostname) setText(hostname, "…", PALETTE.grey);
   void rpc(page, "system.status", {}).then((out) => {
-    if (!body) return;
+    if (!page) return;
     if (!out.ok) {
-      setText(body, out.error.message, COLORS.err);
+      if (hostname) setText(hostname, "Offline", PALETTE.red);
+      if (uptime) setText(uptime, out.error.message, PALETTE.grey);
       return;
     }
-    setText(body, formatStatus(out.result), COLORS.text);
+    show(summarizeStatus(out.result));
   });
 }
 
@@ -25,14 +73,29 @@ Page(
   BasePage({
     build(): void {
       page = this;
-      title("Status");
-      body = text(0, px(105), px(480), "Loading…", { height: px(250) });
+      rings = [
+        ring(206, PALETTE.accent, 1200),
+        ring(178, PALETTE.memory, 1400),
+        ring(150, PALETTE.load, 1600),
+      ];
+      hostname = line(166, "…", 38);
+      uptime = line(216, "", 20, PALETTE.grey);
+      legend = [
+        line(258, "", 18, PALETTE.accent),
+        line(286, "", 18, PALETTE.memory),
+        line(314, "", 18, PALETTE.load),
+      ];
+      onTap(hostname, refresh);
       refresh();
-      button(px(390), "Refresh", () => refresh());
     },
+
     onDestroy(): void {
+      ticker.clear();
       page = null;
-      body = null;
+      rings = [];
+      hostname = null;
+      uptime = null;
+      legend = [];
     },
   })
 );

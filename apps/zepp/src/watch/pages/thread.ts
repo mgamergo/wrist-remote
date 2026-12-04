@@ -1,10 +1,14 @@
 import { BasePage } from "@zeppos/zml/base-page";
-import { SCROLL_MODE_FREE, scrollTo, setScrollMode } from "@zos/page";
-import { createKeyboard, deleteKeyboard, inputType } from "@zos/ui";
-import { px } from "@zos/utils";
+import { back } from "@zos/router";
+import { createKeyboard, deleteKeyboard, inputType, prop } from "@zos/ui";
 import { truncate } from "@zpr/client-core/format";
 import type { ZmlRequester } from "../../transport/zml-transport";
-import { formatReply } from "../lib/reply-view";
+import { PALETTE } from "../lib/palette";
+import { replyBody } from "../lib/reply-view";
+import type { ReplyWatch } from "../lib/reply-watch";
+import { REPLY_POLL_INTERVAL_MS, startReplyWatch, stepReplyWatch } from "../lib/reply-watch";
+import type { WatchPhase } from "../lib/thread-screen";
+import { DELIVERED_FLASH_MS, threadScreen } from "../lib/thread-screen";
 import type { ThreadDraftState } from "../lib/thread-state";
 import {
   acceptsThreadResult,
@@ -14,12 +18,27 @@ import {
   clearDraft,
   completeSend,
   composeDraft,
-  draftStatusText,
   initialThreadState,
   nextCannedPrompt,
 } from "../lib/thread-state";
-import type { WidgetHandle } from "../ui";
-import { button, COLORS, rpc, setText, setVisible, text, title } from "../ui";
+import { buzz, clock, rpc } from "../ui/chrome";
+import { ticker } from "../ui/motion";
+import type { Orb } from "../ui/orb";
+import { createOrb } from "../ui/orb";
+import { screen } from "../ui/screen";
+import type { ContainerHandle, WidgetHandle } from "../ui/widgets";
+import {
+  Layer,
+  line,
+  measureText,
+  onTap,
+  pillButton,
+  roundButton,
+  scrollContainer,
+  setText,
+  setVisible,
+  text,
+} from "../ui/widgets";
 
 const CANNED_PROMPTS = [
   "What is your status?",
@@ -27,14 +46,48 @@ const CANNED_PROMPTS = [
   "Stop what you are doing and report.",
 ] as const;
 
+const REPLY_TEXT_SIZE = 23;
+const REPLY_WIDTH = 348;
+
+type View = "main" | "reply" | "menu";
+
+type Widgets = {
+  orb: Orb;
+  orbSmall: Orb;
+  main: Layer;
+  title: WidgetHandle;
+  label: WidgetHandle;
+  sub: WidgetHandle;
+  draft: WidgetHandle;
+  menuButton: WidgetHandle;
+  mic: WidgetHandle;
+  redo: WidgetHandle;
+  leave: WidgetHandle;
+  send: WidgetHandle;
+  check: WidgetHandle;
+  reply: Layer;
+  replyContainer: ContainerHandle;
+  replyText: WidgetHandle;
+  menu: Layer;
+};
+
 let page: ZmlRequester | null = null;
-let body: WidgetHandle | null = null;
-let sendButton: WidgetHandle | null = null;
+let ui: Widgets | null = null;
 let threadId = "";
 let threadTitle = "Thread";
 let draft: ThreadDraftState = initialThreadState("");
 let cannedIndex = -1;
 let pageInstance = 0;
+let view: View = "main";
+
+let watchPhase: WatchPhase = "none";
+let replyWatch: ReplyWatch | null = null;
+let deliveredAt = 0;
+/** Latest assistant reply seen before the current prompt; undefined until first loaded. */
+let baseline: string | null | undefined;
+let shownView: View | null = null;
+let timers: number[] = [];
+let stopClock: (() => void) | null = null;
 
 function parseParams(params: unknown): { id: string; title: string } {
   if (typeof params !== "string") return { id: "", title: "Thread" };
@@ -51,29 +104,65 @@ function parseParams(params: unknown): { id: string; title: string } {
   }
 }
 
-function say(value: string, color: number = COLORS.text): void {
-  if (body) setText(body, value, color);
+function later(fn: () => void, ms: number): void {
+  timers.push(setTimeout(fn, ms));
 }
 
-function renderDraft(scrollIntoView = false): void {
-  const status = draftStatusText(draft);
-  const color =
-    draft.lifecycle === "delivered"
-      ? COLORS.ok
-      : draft.lifecycle === "retryable" || draft.lifecycle === "delivery_unknown"
-        ? COLORS.err
-        : COLORS.text;
-  say(truncate(status, 500), color);
-  if (sendButton) setVisible(sendButton, canSend(draft));
-  if (scrollIntoView) scrollTo({ y: -px(250) });
+function clearTimers(): void {
+  for (const id of timers) {
+    clearTimeout(id);
+    clearInterval(id);
+  }
+  timers = [];
+}
+
+function render(): void {
+  if (!ui) return;
+  if (view !== shownView) {
+    shownView = view;
+    ui.main.setVisible(view === "main");
+    ui.reply.setVisible(view === "reply");
+    ui.menu.setVisible(view === "menu");
+  }
+  if (view !== "main") {
+    ui.orb.setVisible(false);
+    ui.orbSmall.setVisible(false);
+    return;
+  }
+
+  const spec = threadScreen(draft, watchPhase, Date.now() - deliveredAt);
+  ui.orb.setVisible(!spec.compact);
+  ui.orbSmall.setVisible(spec.compact);
+  ui.orb.setMode(spec.orbMode);
+
+  setText(ui.label, spec.label);
+  setText(ui.sub, spec.sub, PALETTE.grey);
+  setVisible(ui.label, !spec.compact);
+  setVisible(ui.title, !spec.compact);
+  setVisible(ui.draft, spec.draftText !== null);
+  if (spec.draftText !== null) setText(ui.draft, `“${truncate(spec.draftText, 180)}”`);
+
+  setVisible(ui.mic, spec.left === "mic");
+  setVisible(ui.redo, spec.left === "redo");
+  setVisible(ui.leave, spec.right === "leave");
+  setVisible(ui.send, spec.right === "send" && canSend(draft));
+  setVisible(ui.check, spec.right === "check");
+}
+
+function stopWatching(): void {
+  clearTimers();
+  replyWatch = null;
+  watchPhase = "none";
 }
 
 function compose(value: string): void {
   try {
+    stopWatching();
     draft = composeDraft(draft, value);
-    renderDraft();
+    view = "main";
+    render();
   } catch {
-    say("Prompt must be 1–2000 characters", COLORS.err);
+    if (ui) setText(ui.sub, "Prompt must be 1–2000 characters", PALETTE.red);
   }
 }
 
@@ -83,7 +172,7 @@ function openKeyboard(voice: boolean): void {
   try {
     createKeyboard({
       inputType: voice ? inputType.VOICE : inputType.CHAR,
-      text: draft.draftText ?? "",
+      text: voice ? "" : (draft.draftText ?? ""),
       onComplete: (_ele, result) => {
         deleteKeyboard();
         const value = typeof result.data === "string" ? result.data.trim() : "";
@@ -93,10 +182,10 @@ function openKeyboard(voice: boolean): void {
     });
   } catch {
     if (voice) {
-      say("Voice unavailable — typing instead", COLORS.err);
+      if (ui) setText(ui.sub, "Voice unavailable — typing instead", PALETTE.red);
       openKeyboard(false);
-    } else {
-      say("Keyboard unavailable", COLORS.err);
+    } else if (ui) {
+      setText(ui.sub, "Keyboard unavailable", PALETTE.red);
     }
   }
 }
@@ -104,12 +193,88 @@ function openKeyboard(voice: boolean): void {
 function canned(): void {
   const next = nextCannedPrompt(CANNED_PROMPTS, cannedIndex);
   cannedIndex = next.index;
+  view = "main";
   if (next.text === null) {
     draft = clearDraft(draft);
-    renderDraft();
+    render();
     return;
   }
   compose(next.text);
+}
+
+function showReply(body: string): void {
+  if (!ui) return;
+  const height = measureText(body, REPLY_TEXT_SIZE, REPLY_WIDTH) + screen.s(40);
+  ui.replyText.setProperty(prop.MORE, {
+    x: 0,
+    y: 0,
+    w: screen.s(REPLY_WIDTH),
+    h: height,
+    text: body,
+  });
+  view = "reply";
+  render();
+}
+
+function loadReply(): void {
+  if (!page || !threadId) return;
+  showReply("Checking…");
+  const binding = bindThreadResults(draft);
+  void rpc(page, "t3.getReply", { threadId }).then((out) => {
+    if (!acceptsThreadResult(binding, draft) || view !== "reply") return;
+    if (!out.ok) {
+      showReply(out.error.message);
+      return;
+    }
+    baseline = out.result.reply?.text ?? null;
+    showReply(replyBody(out.result.reply?.text ?? null, out.result.state));
+  });
+}
+
+function poll(): void {
+  if (!page || !replyWatch) return;
+  const binding = bindThreadResults(draft);
+  const watch = replyWatch;
+  void rpc(page, "t3.getReply", { threadId }).then((out) => {
+    if (!acceptsThreadResult(binding, draft) || replyWatch !== watch) return;
+    const step = stepReplyWatch(
+      watch,
+      out.ok ? { ok: true, result: out.result } : { ok: false },
+      Date.now()
+    );
+    switch (step.kind) {
+      case "continue":
+        replyWatch = step.watch;
+        later(poll, REPLY_POLL_INTERVAL_MS);
+        return;
+      case "ready":
+        stopWatching();
+        baseline = step.reply;
+        draft = clearDraft(draft);
+        buzz();
+        showReply(replyBody(step.reply, step.state));
+        return;
+      case "timeout":
+      case "failed":
+        stopWatching();
+        watchPhase = step.kind;
+        render();
+    }
+  });
+}
+
+/** After a real delivery receipt: flash "Delivered", then follow the thread until it replies. */
+function startWatching(): void {
+  stopWatching();
+  deliveredAt = Date.now();
+  watchPhase = "delivered";
+  replyWatch = startReplyWatch(deliveredAt, baseline ?? null);
+  later(() => {
+    watchPhase = "thinking";
+    render();
+    timers.push(setInterval(render, 1000));
+  }, DELIVERED_FLASH_MS);
+  later(poll, REPLY_POLL_INTERVAL_MS);
 }
 
 function send(): void {
@@ -118,28 +283,95 @@ function send(): void {
   draft = started.state;
   if (!started.request) return;
   const { id, text: promptText } = started.request;
-  renderDraft();
+  render();
   const binding = bindThreadResults(draft);
   void rpc(page, "t3.sendPrompt", { threadId, text: promptText }, id).then((out) => {
     if (!acceptsThreadResult(binding, draft)) return;
     draft = completeSend(draft, id, out, binding);
-    renderDraft(true);
+    if (draft.lifecycle === "delivered") startWatching();
+    render();
   });
 }
 
-function loadReply(): void {
+function loadBaseline(): void {
   if (!page || !threadId) return;
-  say("Checking…");
   const binding = bindThreadResults(draft);
   void rpc(page, "t3.getReply", { threadId }).then((out) => {
-    if (!acceptsThreadResult(binding, draft)) return;
-    if (!out.ok) {
-      say(out.error.message, COLORS.err);
-    } else {
-      say(formatReply(out.result), COLORS.text);
-    }
-    scrollTo({ y: -px(250) });
+    if (!acceptsThreadResult(binding, draft) || !out.ok || baseline !== undefined) return;
+    baseline = out.result.reply?.text ?? null;
   });
+}
+
+function buildWidgets(): Widgets {
+  const main = new Layer();
+  const orb = createOrb(240, 214, "lg", true);
+  const orbSmall = createOrb(240, 104, "sm", false);
+  const title = main.add(line(74, truncate(threadTitle, 30), 19, PALETTE.grey));
+  const label = main.add(line(298, "", 30));
+  const sub = main.add(line(342, "", 19, PALETTE.grey));
+  const draftText = main.add(text(70, 148, 340, 150, "", { size: 27 }));
+  onTap(draftText, () => openKeyboard(false));
+  const menuButton = main.add(
+    roundButton("menu", 372, 112, () => {
+      view = "menu";
+      render();
+    })
+  );
+  const mic = main.add(roundButton("mic", 162, 396, () => openKeyboard(true)));
+  const redo = main.add(roundButton("redo", 162, 396, () => openKeyboard(true)));
+  const leave = main.add(roundButton("leave", 318, 396, () => back()));
+  const sendButton = main.add(roundButton("send", 318, 396, () => send()));
+  const check = main.add(roundButton("check", 318, 396, () => loadReply()));
+
+  const reply = new Layer();
+  reply.add(line(92, "REPLY", 18, PALETTE.accent));
+  const replyContainer = reply.add(scrollContainer(66, 124, REPLY_WIDTH, 224));
+  const replyText = text(0, 0, REPLY_WIDTH, 224, "", {
+    size: REPLY_TEXT_SIZE,
+    alignH: "left",
+    parent: replyContainer,
+  });
+  reply.add(roundButton("mic", 162, 410, () => openKeyboard(true)));
+  reply.add(
+    roundButton("check", 318, 410, () => {
+      view = "main";
+      render();
+    })
+  );
+
+  const menu = new Layer();
+  menu.add(line(70, "Options", 24, PALETTE.grey));
+  menu.add(pillButton("Type", 150, () => openKeyboard(false)));
+  menu.add(pillButton("Quick prompt", 232, () => canned()));
+  menu.add(pillButton("Read reply", 314, () => loadReply()));
+  menu.add(
+    pillButton("Close", 396, () => {
+      view = "main";
+      render();
+    })
+  );
+  reply.setVisible(false);
+  menu.setVisible(false);
+
+  return {
+    orb,
+    orbSmall,
+    main,
+    title,
+    label,
+    sub,
+    draft: draftText,
+    menuButton,
+    mic,
+    redo,
+    leave,
+    send: sendButton,
+    check,
+    reply,
+    replyContainer,
+    replyText,
+    menu,
+  };
 }
 
 Page(
@@ -151,26 +383,31 @@ Page(
       pageInstance += 1;
       draft = initialThreadState(parsed.id, pageInstance);
       cannedIndex = -1;
+      view = "main";
+      watchPhase = "none";
+      replyWatch = null;
+      baseline = undefined;
+      shownView = null;
     },
 
     build(): void {
       page = this;
-      setScrollMode({ mode: SCROLL_MODE_FREE });
-      title(truncate(threadTitle, 16));
-      button(px(115), "🎙 Dictate", () => openKeyboard(true));
-      button(px(190), "⌨ Type", () => openKeyboard(false));
-      button(px(265), "Canned", () => canned());
-      sendButton = button(px(340), "Send ➤", () => send());
-      button(px(415), "↻ Reply", () => loadReply());
-      body = text(0, px(500), px(480), "", { size: 22, height: px(330) });
-      renderDraft();
+      stopClock = clock();
+      ui = buildWidgets();
+      render();
+      loadBaseline();
     },
 
     onDestroy(): void {
       if (page === this) draft = { ...draft, instance: null };
+      clearTimers();
+      ticker.clear();
+      ui?.orb.stop();
+      ui?.orbSmall.stop();
+      stopClock?.();
+      replyWatch = null;
       page = null;
-      body = null;
-      sendButton = null;
+      ui = null;
       try {
         deleteKeyboard();
       } catch {

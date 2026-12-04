@@ -1,6 +1,6 @@
-import type { T3GetReplyResult } from "@zpr/contract/operations/t3-get-reply";
+import { truncate } from "@zpr/client-core/format";
 
-export function formatReply(result: T3GetReplyResult): string {
-  if (result.reply) return `${result.state}:\n${result.reply.text}`;
-  return `${result.state || "working"} — no reply yet`;
+export function replyBody(reply: string | null, state: string): string {
+  if (reply !== null && reply.trim().length > 0) return truncate(reply.trim(), 1500);
+  return `No reply text yet (${state || "unknown"}).`;
 }

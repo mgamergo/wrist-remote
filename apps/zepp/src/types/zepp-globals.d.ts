@@ -66,4 +66,11 @@ declare module "@zos/ui" {
     onCancel?: (ele: unknown, result: { data: string }) => void;
   }): void;
   function deleteKeyboard(): void;
+  // Documented runtime exports (API_LEVEL 2.0) that @zeppos/device-types 4.0.0 omits.
+  const anim_status: { START: number; STOP: number; PAUSE: number; RESUME: number };
+  function getTextLayout(
+    text: string,
+    options: { text_size: number; text_width: number; wrapped?: number }
+  ): { width: number; height: number };
+  function deleteWidget(widget: unknown): boolean;
 }
