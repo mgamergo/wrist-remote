@@ -30,12 +30,10 @@ export type HelperConfig = {
   lockSessionId?: string | undefined;
   maxBodyBytes: number;
   configPath: string;
-  allowNonLoopback: boolean;
 };
 
 export type ServeCliOptions = {
   configPath?: string | undefined;
-  allowNonLoopback: boolean;
 };
 
 type Environment = Record<string, string | undefined>;
@@ -63,7 +61,7 @@ export function expandHome(value: string, homedir = os.homedir()): string {
 }
 
 export function parseServeArgs(argv: readonly string[]): ServeCliOptions {
-  const parsed: ServeCliOptions = { allowNonLoopback: false };
+  const parsed: ServeCliOptions = {};
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--config") {
@@ -71,8 +69,6 @@ export function parseServeArgs(argv: readonly string[]): ServeCliOptions {
       if (!value) throw new Error("--config requires a path");
       parsed.configPath = value;
       index += 1;
-    } else if (arg === "--allow-non-loopback") {
-      parsed.allowNonLoopback = true;
     } else {
       throw new Error(`unknown argument: ${String(arg)}`);
     }
@@ -127,10 +123,8 @@ export function loadConfig({
   }
   const raw = parsed.data;
   const listenHost = raw.listenHost ?? "127.0.0.1";
-  if (!isLoopbackHost(listenHost) && !cli.allowNonLoopback) {
-    throw new Error(
-      "listenHost must be loopback unless --allow-non-loopback is explicitly supplied"
-    );
+  if (!isLoopbackHost(listenHost)) {
+    throw new Error("listenHost must be loopback");
   }
 
   return {
@@ -146,7 +140,6 @@ export function loadConfig({
     ...(raw.lockSessionId !== undefined ? { lockSessionId: raw.lockSessionId } : {}),
     maxBodyBytes: raw.maxBodyBytes ?? 8192,
     configPath,
-    allowNonLoopback: cli.allowNonLoopback,
   };
 }
 

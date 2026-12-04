@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   createLockScreenCapability,
+  isGraphicalUserSession,
   resolveGraphicalSession,
 } from "./capabilities/system/lock-screen";
 import { getSystemStatus } from "./capabilities/system/status";
@@ -24,7 +25,7 @@ import { SqliteIdempotencyStore } from "./rpc/idempotency";
 function usage(): string {
   return [
     "usage:",
-    "  zpr-helper serve [--config <path>] [--allow-non-loopback]",
+    "  zpr-helper serve [--config <path>]",
     "  zpr-helper token generate <path>",
     "  zpr-helper doctor [--config <path>]",
   ].join("\n");
@@ -153,10 +154,13 @@ export async function runDoctor({
 
     try {
       if (config.lockSessionId !== undefined) {
+        const valid = await isGraphicalUserSession(runner, config.lockSessionId, uid);
         checks.push({
           name: "graphical session",
-          ok: true,
-          detail: `configured override ${config.lockSessionId}`,
+          ok: valid,
+          detail: valid
+            ? `configured override ${config.lockSessionId}`
+            : `configured override ${config.lockSessionId} is not a graphical session for the helper user`,
         });
       } else {
         const session = await resolveGraphicalSession(runner, uid);
@@ -224,6 +228,10 @@ export async function main(
 ): Promise<number> {
   const [command, ...rest] = argv;
   try {
+    if (command === "--help" || command === "-h") {
+      console.log(usage());
+      return 0;
+    }
     if (command === "serve") {
       await serve(rest, env);
       return 0;

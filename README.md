@@ -68,7 +68,7 @@ Helper RPC logs are one redacted JSON object per line, for example:
 
 - Random bearer tokens are at least 32 characters; `token generate` creates a mode-0600 file. `ZPR_TOKEN` can override the file for secret managers such as Infisical.
 - Bearer comparison is constant-time over SHA-256 digests.
-- The helper binds to loopback by default. Non-loopback binds are rejected unless `--allow-non-loopback` is explicitly passed; the intended remote path is Tailscale-terminated HTTPS forwarding to loopback.
+- The helper binds to loopback only; non-loopback `listenHost` values are rejected. The intended remote path is Tailscale-terminated HTTPS forwarding to loopback.
 - The Zepp Side Service accepts only `https://` helper endpoints. The token stays in Zepp phone settings storage and is injected by the phone Side Service, never sent to the watch.
 - Request bodies are capped (`maxBodyBytes`, default 8192, maximum 1 MiB) and decoded with strict schemas.
 - External commands use fixed argv arrays without a shell. Prompt text is passed to T3 only on stdin.
@@ -121,17 +121,17 @@ mkdir -p ~/.config/zepp-pc-remote
 
 Optional keys, validated exactly by `apps/helper/src/config.ts`:
 
-| Key                 | Default                                            | Meaning                                                                    |
-| ------------------- | -------------------------------------------------- | -------------------------------------------------------------------------- |
-| `listenHost`        | `127.0.0.1`                                        | HTTP bind host; must be loopback unless `--allow-non-loopback` is used     |
-| `port`              | `8787`                                             | HTTP port, 1–65535                                                         |
-| `tokenFile`         | `~/.config/zepp-pc-remote/token`                   | bearer token file, mode 0600 unless `ZPR_TOKEN` is set                     |
-| `stateFile`         | `~/.local/state/zepp-pc-remote/idempotency.sqlite` | SQLite idempotency database                                                |
-| `t3Bin`             | `t3`                                               | T3 executable                                                              |
-| `t3Project`         | **required**                                       | T3 project id or path inside the project                                   |
-| `t3ThreadAllowlist` | unset                                              | optional array of allowed thread ids                                       |
-| `lockSessionId`     | unset                                              | optional loginctl session override matching `^[A-Za-z0-9_][A-Za-z0-9_-]*$` |
-| `maxBodyBytes`      | `8192`                                             | RPC body cap, 1–1,048,576 bytes                                            |
+| Key                 | Default                                            | Meaning                                                                       |
+| ------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `listenHost`        | `127.0.0.1`                                        | HTTP bind host; must be loopback                                              |
+| `port`              | `8787`                                             | HTTP port, 1–65535                                                            |
+| `tokenFile`         | `~/.config/zepp-pc-remote/token`                   | bearer token file, mode 0600 unless `ZPR_TOKEN` is set                        |
+| `stateFile`         | `~/.local/state/zepp-pc-remote/idempotency.sqlite` | SQLite idempotency database                                                   |
+| `t3Bin`             | `t3`                                               | T3 executable                                                                 |
+| `t3Project`         | **required**                                       | T3 project id or path inside the project                                      |
+| `t3ThreadAllowlist` | unset                                              | optional array of allowed thread ids                                          |
+| `lockSessionId`     | unset                                              | optional loginctl session override; validated as the user's graphical session |
+| `maxBodyBytes`      | `8192`                                             | RPC body cap, 1–1,048,576 bytes                                               |
 
 Unknown config keys are rejected. `ZPR_CONFIG` selects another config path; `--config <path>` takes precedence.
 
@@ -234,7 +234,7 @@ If the target runtime is too constrained for zod, follow the Zepp watch's smalle
 
 ## Limits
 
-- Helper is Linux-specific; screen locking uses `loginctl` and requires exactly one resolvable graphical session unless `lockSessionId` is set.
+- Helper is Linux-specific; screen locking uses `loginctl` and requires exactly one resolvable graphical session or a valid `lockSessionId` override.
 - It locks but never unlocks the screen.
 - T3 integration depends on T3 CLI output shape; receipt or list/show changes can make operations fail closed.
 - Round and square Zepp targets are built; band screens need layout work.

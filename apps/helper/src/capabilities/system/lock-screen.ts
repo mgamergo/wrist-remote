@@ -40,29 +40,56 @@ function parseSessionProperties(stdout: string): Record<string, string> {
   return properties;
 }
 
+function isGraphicalUserSessionProperties(
+  properties: Record<string, string>,
+  uid: number
+): boolean {
+  const seat = properties.Seat;
+  return (
+    properties.User === String(uid) &&
+    properties.Class === "user" &&
+    properties.Remote !== "yes" &&
+    typeof seat === "string" &&
+    seat.length > 0 &&
+    seat !== "-" &&
+    (properties.Type === "x11" || properties.Type === "wayland")
+  );
+}
+
+export async function isGraphicalUserSession(
+  runner: CommandRunner,
+  sessionId: string,
+  uid: number
+): Promise<boolean> {
+  const show = await runner(
+    [
+      "loginctl",
+      "show-session",
+      sessionId,
+      "-p",
+      "User",
+      "-p",
+      "Type",
+      "-p",
+      "Class",
+      "-p",
+      "Seat",
+      "-p",
+      "Remote",
+    ],
+    { timeoutMs: 5000 }
+  );
+  if (commandFailed(show)) return false;
+  return isGraphicalUserSessionProperties(parseSessionProperties(show.stdout), uid);
+}
+
 export async function resolveGraphicalSession(runner: CommandRunner, uid: number): Promise<string> {
   const list = await runner(["loginctl", "list-sessions", "--no-legend"], { timeoutMs: 5000 });
   if (commandFailed(list)) throw helperError("action_failed", "could not list login sessions");
 
   const graphical: string[] = [];
   for (const id of parseSessionIds(list.stdout, uid)) {
-    const show = await runner(
-      ["loginctl", "show-session", id, "-p", "Type", "-p", "Class", "-p", "Seat", "-p", "Remote"],
-      { timeoutMs: 5000 }
-    );
-    if (commandFailed(show)) continue;
-    const properties = parseSessionProperties(show.stdout);
-    const seat = properties.Seat;
-    if (
-      properties.Class === "user" &&
-      properties.Remote !== "yes" &&
-      typeof seat === "string" &&
-      seat.length > 0 &&
-      seat !== "-" &&
-      (properties.Type === "x11" || properties.Type === "wayland")
-    ) {
-      graphical.push(id);
-    }
+    if (await isGraphicalUserSession(runner, id, uid)) graphical.push(id);
   }
 
   if (graphical.length === 1) {
@@ -94,6 +121,15 @@ export function createLockScreenCapability({
 
   return {
     async lockScreen() {
+      if (
+        lockSessionId !== undefined &&
+        !(await isGraphicalUserSession(runner, lockSessionId, uid))
+      ) {
+        throw helperError(
+          "action_failed",
+          "configured lockSessionId is not a graphical session for the helper user"
+        );
+      }
       const sessionId = lockSessionId ?? (await resolveGraphicalSession(runner, uid));
       const result = await runner(["loginctl", "lock-session", "--", sessionId], {
         timeoutMs: 5000,

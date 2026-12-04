@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadConfig } from "./config";
-import { createHelperHandlers, formatDoctorReport, generateToken, runDoctor } from "./main";
+import { createHelperHandlers, formatDoctorReport, generateToken, main, runDoctor } from "./main";
 import type { CommandResult } from "./platform/process";
 
 function commandResult(overrides: Partial<CommandResult> = {}): CommandResult {
@@ -25,12 +25,18 @@ function tempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "zpr-main-test-"));
 }
 
-function writeConfigAndToken(dir: string): { configPath: string; tokenPath: string } {
+function writeConfigAndToken(
+  dir: string,
+  config: Record<string, unknown> = {}
+): { configPath: string; tokenPath: string } {
   const tokenPath = path.join(dir, "token");
   fs.writeFileSync(tokenPath, `${"x".repeat(32)}\n`, { mode: 0o600 });
   fs.chmodSync(tokenPath, 0o600);
   const configPath = path.join(dir, "config.json");
-  fs.writeFileSync(configPath, JSON.stringify({ t3Project: "/project", tokenFile: tokenPath }));
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({ t3Project: "/project", tokenFile: tokenPath, ...config })
+  );
   return { configPath, tokenPath };
 }
 
@@ -40,11 +46,40 @@ function doctorRunner(calls: string[][] = []) {
     if (argv[1] === "--version") return commandResult({ stdout: "t3 v0.1.13\n" });
     if (argv[1] === "list-sessions") return commandResult({ stdout: "1 1000 user seat0\n" });
     if (argv[1] === "show-session") {
-      return commandResult({ stdout: "Type=wayland\nClass=user\nSeat=seat0\nRemote=no\n" });
+      return commandResult({
+        stdout: "User=1000\nType=wayland\nClass=user\nSeat=seat0\nRemote=no\n",
+      });
     }
     return commandResult({ exitCode: 1 });
   };
 }
+
+describe("help", () => {
+  test("--help and -h print usage to stdout and exit 0", async () => {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const originalLog = console.log;
+    const originalError = console.error;
+    console.log = (value?: unknown) => {
+      stdout.push(String(value));
+    };
+    console.error = (value?: unknown) => {
+      stderr.push(String(value));
+    };
+    try {
+      expect(await main(["--help"], {})).toBe(0);
+      expect(await main(["-h"], {})).toBe(0);
+    } finally {
+      console.log = originalLog;
+      console.error = originalError;
+    }
+
+    expect(stdout).toHaveLength(2);
+    expect(stdout[0]).toContain("usage:");
+    expect(stdout[0]).toContain("zpr-helper serve");
+    expect(stderr).toHaveLength(0);
+  });
+});
 
 describe("token generate", () => {
   test("creates a 0600 token file containing a long token", () => {
@@ -86,6 +121,36 @@ describe("doctor", () => {
     expect(report).toContain("ok token:");
     expect(report).toContain("ok t3: t3 v0.1.13");
     expect(report).toContain("tailscale serve hint:");
+  });
+
+  test("validates a configured lock session override instead of trusting it", async () => {
+    const dir = tempDir();
+    const { configPath } = writeConfigAndToken(dir, { lockSessionId: "session_9" });
+    const calls: string[][] = [];
+    const runner = async (argv: readonly string[]) => {
+      calls.push([...argv]);
+      if (argv[1] === "--version") return commandResult({ stdout: "t3 v0.1.13\n" });
+      if (argv[1] === "show-session") {
+        return commandResult({
+          stdout: "User=1001\nType=wayland\nClass=user\nSeat=seat0\nRemote=no\n",
+        });
+      }
+      return commandResult({ exitCode: 1 });
+    };
+
+    const result = await runDoctor({
+      argv: ["--config", configPath],
+      env: {},
+      runner,
+      uid: 1000,
+    });
+
+    const sessionCheck = result.checks.find((check) => check.name === "graphical session");
+    expect(result.ok).toBe(false);
+    expect(sessionCheck?.ok).toBe(false);
+    expect(sessionCheck?.detail).toContain("configured override session_9");
+    expect(calls.some((argv) => argv[1] === "list-sessions")).toBe(false);
+    expect(calls.some((argv) => argv[1] === "lock-session")).toBe(false);
   });
 
   test("reports failures without changing anything", async () => {

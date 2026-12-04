@@ -21,9 +21,10 @@ function sessionProperties(
   type: string,
   className = "user",
   seat = "seat0",
-  remote = "no"
+  remote = "no",
+  user = 1000
 ): string {
-  return `Type=${type}\nClass=${className}\nSeat=${seat}\nRemote=${remote}\n`;
+  return `User=${user}\nType=${type}\nClass=${className}\nSeat=${seat}\nRemote=${remote}\n`;
 }
 
 function fakeLoginctl(stdoutForShow: Record<string, string>) {
@@ -81,15 +82,51 @@ describe("lockScreen", () => {
     expect(lockCall).toEqual(["loginctl", "lock-session", "--", "2"]);
   });
 
-  test("uses the validated configured override without probing sessions", async () => {
-    const fake = fakeLoginctl({});
+  test("validates the configured override with show-session but does not probe sessions", async () => {
+    const fake = fakeLoginctl({ session_9: sessionProperties("wayland") });
     const capability = createLockScreenCapability({
       runner: fake.runner,
       lockSessionId: "session_9",
       uid: 1000,
     });
     await capability.lockScreen();
-    expect(fake.calls).toEqual([["loginctl", "lock-session", "--", "session_9"]]);
+    expect(fake.calls).toEqual([
+      [
+        "loginctl",
+        "show-session",
+        "session_9",
+        "-p",
+        "User",
+        "-p",
+        "Type",
+        "-p",
+        "Class",
+        "-p",
+        "Seat",
+        "-p",
+        "Remote",
+      ],
+      ["loginctl", "lock-session", "--", "session_9"],
+    ]);
+  });
+
+  test("rejects a configured override owned by another user or not graphical before locking", async () => {
+    for (const properties of [
+      sessionProperties("wayland", "user", "seat0", "no", 1001),
+      sessionProperties("tty"),
+    ]) {
+      const fake = fakeLoginctl({ session_9: properties });
+      const capability = createLockScreenCapability({
+        runner: fake.runner,
+        lockSessionId: "session_9",
+        uid: 1000,
+      });
+      await expect(capability.lockScreen()).rejects.toMatchObject({
+        code: "action_failed",
+        message: "configured lockSessionId is not a graphical session for the helper user",
+      });
+      expect(fake.calls.some((argv) => argv[1] === "lock-session")).toBe(false);
+    }
   });
 
   test("rejects invalid overrides and command failure", async () => {
@@ -98,7 +135,11 @@ describe("lockScreen", () => {
       createLockScreenCapability({ runner: fake.runner, lockSessionId: "-bad", uid: 1000 })
     ).toThrow("lockSessionId");
 
-    const failing = async () => commandResult({ exitCode: 1 });
+    const failing = async (argv: readonly string[]) =>
+      commandResult({
+        exitCode: argv[1] === "lock-session" ? 1 : 0,
+        stdout: argv[1] === "show-session" ? sessionProperties("wayland") : "",
+      });
     const capability = createLockScreenCapability({
       runner: failing,
       lockSessionId: "ok",

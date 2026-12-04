@@ -31,17 +31,16 @@ function baseConfig(overrides: Partial<HelperConfig> = {}): HelperConfig {
     t3Project: "project",
     maxBodyBytes: 8192,
     configPath: "/tmp/config.json",
-    allowNonLoopback: false,
     ...overrides,
   };
 }
 
 describe("parseServeArgs", () => {
-  test("parses config and non-loopback flag", () => {
-    expect(parseServeArgs(["--config", "~/config.json", "--allow-non-loopback"])).toEqual({
+  test("parses config and rejects removed non-loopback flag", () => {
+    expect(parseServeArgs(["--config", "~/config.json"])).toEqual({
       configPath: "~/config.json",
-      allowNonLoopback: true,
     });
+    expect(() => parseServeArgs(["--allow-non-loopback"])).toThrow("unknown argument");
     expect(() => parseServeArgs(["--config"])).toThrow("--config requires a path");
     expect(() => parseServeArgs(["--bogus"])).toThrow("unknown argument");
   });
@@ -68,7 +67,7 @@ describe("loadConfig", () => {
     expect(config.port).toBe(8787);
   });
 
-  test("rejects unknown keys, invalid values, and non-loopback listeners without the explicit flag", () => {
+  test("rejects unknown keys, invalid values, and non-loopback listeners", () => {
     const dir = tempDir();
     for (const value of [
       { t3Project: "project", extra: true },
@@ -86,9 +85,6 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ argv: ["--config", remotePath], env: {} })).toThrow(
       "listenHost must be loopback"
     );
-    expect(
-      loadConfig({ argv: ["--config", remotePath, "--allow-non-loopback"], env: {} }).listenHost
-    ).toBe("0.0.0.0");
   });
 
   test("expands home paths and accepts optional overrides", () => {
