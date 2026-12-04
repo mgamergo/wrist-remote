@@ -80,6 +80,20 @@ describe("RpcClient.call", () => {
     expect(transport.requests.map((request) => request.id)).toEqual(["stable-id_1", "stable-id_1"]);
   });
 
+  test("returns pre-envelope helper errors that use the fallback response id", async () => {
+    const transport = new FakeTransport(() =>
+      errorEnvelope("invalid_request", "unauthorized", "unauthorized")
+    );
+    const client = new RpcClient(transport);
+
+    const result = await client.call("system.status", {}, { requestId: "request-id" });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error("expected failure");
+    expect(result.error).toEqual({ code: "unauthorized", message: "unauthorized" });
+    expect(result.id).toBe("request-id");
+  });
+
   test("returns protocol errors instead of throwing and preserves their message", async () => {
     const transport = new FakeTransport((request) =>
       errorEnvelope(request.id, "timeout", "helper timed out")

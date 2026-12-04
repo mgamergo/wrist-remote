@@ -1,21 +1,18 @@
-import type {
-  ArgsOf,
-  ErrorCode,
-  OperationName,
-  RequestId,
-  ResultOf,
-  RpcRequestEnvelope,
-} from "@zpr/contract";
+import type { RequestId, RpcRequestEnvelope } from "@zpr/contract/envelope";
 import {
-  OPERATIONS,
   PROTOCOL_VERSION,
   requestIdSchema,
   rpcResponseEnvelopeSchema,
-} from "@zpr/contract";
+} from "@zpr/contract/envelope";
+import type { ErrorCode } from "@zpr/contract/errors";
+import type { ArgsOf, OperationName, ResultOf } from "@zpr/contract/registry";
+import { OPERATIONS } from "@zpr/contract/registry";
 import type { ClientErrorCode } from "./messages";
 import { errorMessage } from "./messages";
 import { generateRequestId } from "./request-id";
 import type { Transport } from "./transport";
+
+const PRE_ENVELOPE_ERROR_ID = "invalid_request";
 
 export type RpcFailureCode = ErrorCode | Extract<ClientErrorCode, "network" | "bad_response">;
 
@@ -96,7 +93,9 @@ export class RpcClient {
     }
 
     const envelope = rpcResponseEnvelopeSchema.safeParse(response);
-    if (!envelope.success || envelope.data.id !== id) {
+    const preEnvelopeError =
+      envelope.success && !envelope.data.ok && envelope.data.id === PRE_ENVELOPE_ERROR_ID;
+    if (!envelope.success || (envelope.data.id !== id && !preEnvelopeError)) {
       return failure(id, op, "bad_response");
     }
 
