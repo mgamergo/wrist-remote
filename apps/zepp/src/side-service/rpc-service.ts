@@ -1,10 +1,12 @@
 import { errorMessage } from "@zpr/client-core/messages";
-import type { RpcResult } from "@zpr/client-core/rpc-client";
-import { RpcClient } from "@zpr/client-core/rpc-client";
-import type { RequestId } from "@zpr/contract/envelope";
-import { rpcRequestEnvelopeSchema } from "@zpr/contract/envelope";
+import type { RequestId, RpcResponseEnvelope } from "@zpr/contract/envelope";
+import {
+  PROTOCOL_VERSION,
+  rpcRequestEnvelopeSchema,
+  rpcResponseEnvelopeSchema,
+} from "@zpr/contract/envelope";
 import type { ErrorCode } from "@zpr/contract/errors";
-import type { ArgsOf, OperationName } from "@zpr/contract/registry";
+import type { ArgsOf, OperationName, ResultOf } from "@zpr/contract/registry";
 import { OPERATIONS } from "@zpr/contract/registry";
 import { isValidHelperEndpoint } from "../transport/endpoint";
 import type { ZeppFetchImpl } from "../transport/zepp-fetch-transport";
@@ -12,21 +14,14 @@ import { createZeppFetchTransport } from "../transport/zepp-fetch-transport";
 
 export type SideFailureCode = ErrorCode | "network" | "bad_response" | "not_configured";
 
-export type SideRpcSuccess = {
-  ok: true;
-  id: RequestId;
-  op: OperationName;
-  result: unknown;
-};
-
-export type SideRpcFailure = {
-  ok: false;
+export type SideRpcErrorEnvelope = {
+  v: typeof PROTOCOL_VERSION;
   id: RequestId | null;
-  op: OperationName | null;
+  ok: false;
   error: { code: SideFailureCode; message: string };
 };
 
-export type SideRpcResponse = SideRpcSuccess | SideRpcFailure;
+export type SideRpcResponse = RpcResponseEnvelope | SideRpcErrorEnvelope;
 
 export type SideSettings = {
   getItem(key: string): unknown;
@@ -40,11 +35,10 @@ export type SideRpcHandlerOptions = {
 
 function failure(
   id: RequestId | null,
-  op: OperationName | null,
   code: SideFailureCode,
   message = errorMessage(code)
-): SideRpcFailure {
-  return { ok: false, id, op, error: { code, message } };
+): SideRpcErrorEnvelope {
+  return { v: PROTOCOL_VERSION, id, ok: false, error: { code, message } };
 }
 
 function settingString(settings: SideSettings, key: string): string {
@@ -56,42 +50,32 @@ function isOperationName(op: string): op is OperationName {
   return Object.keys(OPERATIONS).indexOf(op) >= 0;
 }
 
-function scrubSecret(value: unknown, secret: string): unknown {
-  if (typeof value === "string") {
-    return secret.length > 0 ? value.split(secret).join("[redacted]") : value;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => scrubSecret(item, secret));
-  }
-  if (typeof value === "object" && value !== null) {
-    const output: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>)) {
-      if (key.toLowerCase() === "token") continue;
-      output[key] = scrubSecret((value as Record<string, unknown>)[key], secret);
-    }
-    return output;
-  }
-  return value;
+function scrubMessageText(message: string, secret: string): string {
+  return secret.length > 0 ? message.split(secret).join("[redacted]") : message;
 }
 
-async function callOperation(
-  client: RpcClient,
-  op: OperationName,
-  args: unknown,
-  requestId: string
-): Promise<RpcResult> {
-  switch (op) {
-    case "system.status":
-      return client.call(op, args as ArgsOf<"system.status">, { requestId });
-    case "system.lockScreen":
-      return client.call(op, args as ArgsOf<"system.lockScreen">, { requestId });
-    case "t3.listThreads":
-      return client.call(op, args as ArgsOf<"t3.listThreads">, { requestId });
-    case "t3.sendPrompt":
-      return client.call(op, args as ArgsOf<"t3.sendPrompt">, { requestId });
-    case "t3.getReply":
-      return client.call(op, args as ArgsOf<"t3.getReply">, { requestId });
+function scrubEnvelopeMessage(envelope: RpcResponseEnvelope, secret: string): RpcResponseEnvelope {
+  if (envelope.ok) return envelope;
+  return {
+    ...envelope,
+    error: { ...envelope.error, message: scrubMessageText(envelope.error.message, secret) },
+  };
+}
+
+function envelopeCorrelates(envelope: RpcResponseEnvelope, requestId: RequestId): boolean {
+  if (envelope.ok) return envelope.id === requestId;
+  return envelope.id === requestId || envelope.id === null;
+}
+
+function validOperationResult(op: OperationName, args: unknown, result: unknown): boolean {
+  const parsedResult = OPERATIONS[op].resultSchema.safeParse(result);
+  if (!parsedResult.success) return false;
+  if (op === "t3.sendPrompt") {
+    const sendArgs = args as ArgsOf<"t3.sendPrompt">;
+    const sendResult = parsedResult.data as ResultOf<"t3.sendPrompt">;
+    return sendResult.threadId === sendArgs.threadId;
   }
+  return true;
 }
 
 export function createSideRpcHandler(
@@ -100,26 +84,27 @@ export function createSideRpcHandler(
   return async (input: unknown): Promise<SideRpcResponse> => {
     const parsed = rpcRequestEnvelopeSchema.safeParse(input);
     if (!parsed.success) {
-      return failure(null, null, "bad_response");
+      return failure(null, "bad_response");
     }
 
     const request = parsed.data;
     if (!isOperationName(request.op)) {
-      return failure(request.id, null, "bad_response");
+      return failure(request.id, "bad_response");
     }
     const op = request.op;
 
     const parsedArgs = OPERATIONS[op].argsSchema.safeParse(request.args);
     if (!parsedArgs.success) {
-      return failure(request.id, op, "invalid_args");
+      return failure(request.id, "invalid_args");
     }
 
     const endpoint = settingString(options.settings, "endpoint");
     const token = settingString(options.settings, "token");
-    if (!isValidHelperEndpoint(endpoint) || token.length === 0) {
-      return failure(request.id, op, "not_configured");
+    if (!isValidHelperEndpoint(endpoint) || token.length < 32) {
+      return failure(request.id, "not_configured");
     }
 
+    let response: unknown;
     try {
       const transport = createZeppFetchTransport({
         endpoint,
@@ -127,11 +112,18 @@ export function createSideRpcHandler(
         fetchImpl: options.fetchImpl,
         timeoutMs: options.timeoutMs ?? 20_000,
       });
-      const client = new RpcClient(transport);
-      const result = await callOperation(client, op, parsedArgs.data, request.id);
-      return scrubSecret(result, token) as SideRpcResponse;
+      response = await transport.send({ ...request, args: parsedArgs.data });
     } catch {
-      return failure(request.id, op, "internal");
+      return failure(request.id, "network");
     }
+
+    const envelope = rpcResponseEnvelopeSchema.safeParse(response);
+    if (!envelope.success || !envelopeCorrelates(envelope.data, request.id)) {
+      return failure(request.id, "bad_response");
+    }
+    if (envelope.data.ok && !validOperationResult(op, parsedArgs.data, envelope.data.result)) {
+      return failure(request.id, "bad_response");
+    }
+    return scrubEnvelopeMessage(envelope.data, token);
   };
 }

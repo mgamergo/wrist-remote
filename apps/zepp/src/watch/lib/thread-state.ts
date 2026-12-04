@@ -4,8 +4,14 @@ import type { WatchRpcResult } from "./watch-rpc";
 
 export type SendLifecycle = "idle" | "sending" | "delivered" | "retryable" | "delivery_unknown";
 
+export type ThreadResultBinding = {
+  instance: unknown;
+  threadId: string;
+};
+
 export type ThreadDraftState = {
   threadId: string;
+  instance: unknown;
   draftText: string | null;
   requestId: RequestId | null;
   lifecycle: SendLifecycle;
@@ -13,9 +19,10 @@ export type ThreadDraftState = {
   lastError: string | null;
 };
 
-export function initialThreadState(threadId: string): ThreadDraftState {
+export function initialThreadState(threadId: string, instance: unknown = null): ThreadDraftState {
   return {
     threadId,
+    instance,
     draftText: null,
     requestId: null,
     lifecycle: "idle",
@@ -43,6 +50,17 @@ export function composeDraft(
   };
 }
 
+export function bindThreadResults(state: ThreadDraftState): ThreadResultBinding {
+  return { instance: state.instance, threadId: state.threadId };
+}
+
+export function acceptsThreadResult(
+  binding: ThreadResultBinding,
+  state: ThreadDraftState
+): boolean {
+  return state.instance === binding.instance && state.threadId === binding.threadId;
+}
+
 export function clearDraft(state: ThreadDraftState): ThreadDraftState {
   return { ...state, draftText: null, requestId: null, lifecycle: "idle", lastError: null };
 }
@@ -63,9 +81,12 @@ export function beginSend(state: ThreadDraftState): {
 export function completeSend(
   state: ThreadDraftState,
   id: RequestId,
-  result: WatchRpcResult<"t3.sendPrompt">
+  result: WatchRpcResult<"t3.sendPrompt">,
+  binding?: ThreadResultBinding
 ): ThreadDraftState {
-  if (state.requestId !== id) return state;
+  if (state.requestId !== id || (binding !== undefined && !acceptsThreadResult(binding, state))) {
+    return state;
+  }
 
   if (result.ok && result.result.delivered === true) {
     return { ...state, draftText: null, requestId: null, lifecycle: "delivered", lastError: null };

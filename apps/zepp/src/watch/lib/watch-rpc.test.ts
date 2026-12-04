@@ -35,7 +35,7 @@ describe("buildWatchRequest", () => {
 describe("callWatchRpc", () => {
   test("accepts matching successful side-service results without zod", async () => {
     const result = await callWatchRpc(
-      transportReturning({ ok: true, id: "id", op: "system.lockScreen", result: { locked: true } }),
+      transportReturning({ v: 2, id: "id", ok: true, result: { locked: true } }),
       "system.lockScreen",
       {},
       "id"
@@ -62,7 +62,7 @@ describe("callWatchRpc", () => {
     });
 
     const mismatch = await callWatchRpc(
-      transportReturning({ ok: true, id: "other", op: "system.status", result: {} }),
+      transportReturning({ v: 2, id: "other", ok: true, result: {} }),
       "system.status",
       {},
       "id"
@@ -70,11 +70,47 @@ describe("callWatchRpc", () => {
     expect(mismatch).toMatchObject({ ok: false, error: { code: "bad_response" } });
 
     const failure = await callWatchRpc(
-      transportReturning({ ok: false, id: "id", op: "system.status", error: { code: "timeout" } }),
+      transportReturning({
+        v: 2,
+        id: "id",
+        ok: false,
+        error: { code: "timeout", message: "helper timed out" },
+      }),
       "system.status",
       {},
       "id"
     );
-    expect(failure).toMatchObject({ ok: false, error: { code: "timeout", message: "Timed out" } });
+    expect(failure).toMatchObject({
+      ok: false,
+      error: { code: "timeout", message: "helper timed out" },
+    });
+  });
+
+  test("accepts a null-id error envelope but rejects a mismatched error id", async () => {
+    const nullId = await callWatchRpc(
+      transportReturning({
+        v: 2,
+        id: null,
+        ok: false,
+        error: { code: "unauthorized", message: "unauthorized" },
+      }),
+      "system.status",
+      {},
+      "id"
+    );
+    expect(nullId).toMatchObject({ ok: false, error: { code: "unauthorized" } });
+
+    const mismatched = await callWatchRpc(
+      transportReturning({
+        v: 2,
+        id: "other",
+        ok: false,
+        error: { code: "timeout", message: "timed out" },
+      }),
+      "system.status",
+      {},
+      "id"
+    );
+    expect(mismatched).toMatchObject({ ok: false, error: { code: "bad_response" } });
   });
 });

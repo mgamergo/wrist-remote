@@ -1,13 +1,16 @@
 import { BasePage } from "@zeppos/zml/base-page";
 import { SCROLL_MODE_FREE, scrollTo, setScrollMode } from "@zos/page";
-import { createKeyboard, deleteKeyboard, inputType } from "@zos/ui";
+// Namespace access keeps the API_LEVEL 4.2-only keyboard object feature-detectable on 4.0.
+import * as zosUi from "@zos/ui";
 import { px } from "@zos/utils";
 import { truncate } from "@zpr/client-core/format";
 import type { ZmlRequester } from "../../transport/zml-transport";
 import { formatReply } from "../lib/reply-view";
 import type { ThreadDraftState } from "../lib/thread-state";
 import {
+  acceptsThreadResult,
   beginSend,
+  bindThreadResults,
   canSend,
   clearDraft,
   completeSend,
@@ -16,6 +19,7 @@ import {
   initialThreadState,
   nextCannedPrompt,
 } from "../lib/thread-state";
+import { shouldTryVoiceInput } from "../lib/voice-input";
 import type { WidgetHandle } from "../ui";
 import { button, COLORS, rpc, setText, setVisible, text, title } from "../ui";
 
@@ -32,6 +36,7 @@ let threadId = "";
 let threadTitle = "Thread";
 let draft: ThreadDraftState = initialThreadState("");
 let cannedIndex = -1;
+let pageInstance = 0;
 
 function parseParams(params: unknown): { id: string; title: string } {
   if (typeof params !== "string") return { id: "", title: "Thread" };
@@ -74,17 +79,28 @@ function compose(value: string): void {
   }
 }
 
+function voiceChecker(): (() => boolean) | undefined {
+  const api = zosUi.keyboard;
+  if (!api || typeof api.checkVoiceInputAvailable !== "function") return undefined;
+  return () => api.checkVoiceInputAvailable();
+}
+
 function openKeyboard(voice: boolean): void {
+  if (voice && !shouldTryVoiceInput(voiceChecker())) {
+    say("Voice unavailable — typing instead", COLORS.err);
+    openKeyboard(false);
+    return;
+  }
   try {
-    createKeyboard({
-      inputType: voice ? inputType.VOICE : inputType.CHAR,
+    zosUi.createKeyboard({
+      inputType: voice ? zosUi.inputType.VOICE : zosUi.inputType.CHAR,
       text: draft.draftText ?? "",
       onComplete: (_ele, result) => {
-        deleteKeyboard();
+        zosUi.deleteKeyboard();
         const value = typeof result.data === "string" ? result.data.trim() : "";
         if (value.length > 0) compose(value);
       },
-      onCancel: () => deleteKeyboard(),
+      onCancel: () => zosUi.deleteKeyboard(),
     });
   } catch {
     if (voice) {
@@ -114,8 +130,10 @@ function send(): void {
   if (!started.request) return;
   const { id, text: promptText } = started.request;
   renderDraft();
+  const binding = bindThreadResults(draft);
   void rpc(page, "t3.sendPrompt", { threadId, text: promptText }, id).then((out) => {
-    draft = completeSend(draft, id, out);
+    if (!acceptsThreadResult(binding, draft)) return;
+    draft = completeSend(draft, id, out, binding);
     renderDraft(true);
   });
 }
@@ -123,7 +141,9 @@ function send(): void {
 function loadReply(): void {
   if (!page || !threadId) return;
   say("Checking…");
+  const binding = bindThreadResults(draft);
   void rpc(page, "t3.getReply", { threadId }).then((out) => {
+    if (!acceptsThreadResult(binding, draft)) return;
     if (!out.ok) {
       say(out.error.message, COLORS.err);
     } else {
@@ -139,7 +159,8 @@ Page(
       const parsed = parseParams(params);
       threadId = parsed.id;
       threadTitle = parsed.title;
-      draft = initialThreadState(parsed.id);
+      pageInstance += 1;
+      draft = initialThreadState(parsed.id, pageInstance);
       cannedIndex = -1;
     },
 
@@ -157,11 +178,12 @@ Page(
     },
 
     onDestroy(): void {
+      if (page === this) draft = { ...draft, instance: null };
       page = null;
       body = null;
       sendButton = null;
       try {
-        deleteKeyboard();
+        zosUi.deleteKeyboard();
       } catch {
         // The keyboard may already be closed by its completion callback.
       }

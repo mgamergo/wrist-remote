@@ -16,9 +16,9 @@ AppSideService(
     async onRequest(req: { method: string; params: unknown }, res: SideResponder): Promise<void> {
       if (req.method !== "RPC") {
         res(null, {
-          ok: false,
+          v: 2,
           id: null,
-          op: null,
+          ok: false,
           error: { code: "bad_response", message: "Bad response" },
         });
         return;

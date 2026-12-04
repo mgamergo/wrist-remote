@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { RpcClient } from "@zpr/client-core/rpc-client";
 import type { SystemStatusResult } from "@zpr/contract/operations/system-status";
 import type { ZeppFetchRequest } from "../transport/zepp-fetch-transport";
+import { createZmlTransport, type ZmlRequester } from "../transport/zml-transport";
 import { createSideRpcHandler } from "./rpc-service";
+
+const TOKEN = "test-token-with-at-least-32-chars";
 
 function statusResult(): SystemStatusResult {
   return {
@@ -22,7 +26,7 @@ describe("createSideRpcHandler", () => {
   test("forwards a contract operation with settings-injected auth and returns a validated result", async () => {
     const calls: ZeppFetchRequest[] = [];
     const handler = createSideRpcHandler({
-      settings: settings({ endpoint: "https://host.tailnet.ts.net", token: "secret-token" }),
+      settings: settings({ endpoint: "https://host.tailnet.ts.net", token: TOKEN }),
       fetchImpl: async (request) => {
         calls.push(request);
         return {
@@ -34,14 +38,38 @@ describe("createSideRpcHandler", () => {
 
     const result = await handler({ v: 2, id: "id-1", op: "system.status", args: {} });
 
-    expect(result).toMatchObject({ ok: true, id: "id-1", op: "system.status" });
-    expect(calls[0]?.headers?.authorization).toBe("Bearer secret-token");
+    expect(result).toMatchObject({ v: 2, ok: true, id: "id-1" });
+    expect(calls[0]?.headers?.authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  test("wires the ZML transport and side service into client-core for a successful call", async () => {
+    const handler = createSideRpcHandler({
+      settings: settings({ endpoint: "https://host.tailnet.ts.net", token: TOKEN }),
+      fetchImpl: async (request) => {
+        const body = JSON.parse(String(request.body)) as { id: string };
+        return {
+          status: 200,
+          body: JSON.stringify({ v: 2, id: body.id, ok: true, result: statusResult() }),
+        };
+      },
+    });
+    const requester: ZmlRequester = {
+      async request<T>(data: { method: string; params: Record<string, unknown> }): Promise<T> {
+        return (await handler(data.params)) as T;
+      },
+    };
+    const client = new RpcClient(createZmlTransport(requester));
+
+    const result = await client.call("system.status", {}, { requestId: "zml-id" });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.result.hostname).toBe("host");
   });
 
   test("rejects unknown operations before fetching", async () => {
     let fetched = false;
     const handler = createSideRpcHandler({
-      settings: settings({ endpoint: "https://host", token: "secret-token" }),
+      settings: settings({ endpoint: "https://host", token: TOKEN }),
       fetchImpl: async () => {
         fetched = true;
         return {};
@@ -57,7 +85,7 @@ describe("createSideRpcHandler", () => {
   test("rejects strict operation argument violations before fetching", async () => {
     let fetched = false;
     const handler = createSideRpcHandler({
-      settings: settings({ endpoint: "https://host", token: "secret-token" }),
+      settings: settings({ endpoint: "https://host", token: TOKEN }),
       fetchImpl: async () => {
         fetched = true;
         return {};
@@ -93,7 +121,7 @@ describe("createSideRpcHandler", () => {
 
   test("does not forward malformed helper results to the watch", async () => {
     const handler = createSideRpcHandler({
-      settings: settings({ endpoint: "https://host", token: "secret-token" }),
+      settings: settings({ endpoint: "https://host", token: TOKEN }),
       fetchImpl: async () => ({ status: 200, body: { v: 2, id: "id-1", ok: true, result: {} } }),
     });
 
@@ -102,23 +130,48 @@ describe("createSideRpcHandler", () => {
     expect(result).toMatchObject({ ok: false, id: "id-1", error: { code: "bad_response" } });
   });
 
-  test("redacts the exact token if it appears in an error message", async () => {
+  test("redacts only error message text and never protocol fields", async () => {
     const handler = createSideRpcHandler({
-      settings: settings({ endpoint: "https://host", token: "secret-token" }),
+      settings: settings({ endpoint: "https://host", token: TOKEN }),
       fetchImpl: async () => ({
         status: 500,
         body: {
           v: 2,
-          id: "id-1",
+          id: TOKEN,
           ok: false,
-          error: { code: "internal", message: "leak secret-token leak" },
+          error: { code: "internal", message: `leak ${TOKEN} leak` },
         },
       }),
     });
 
+    const result = await handler({ v: 2, id: TOKEN, op: "system.status", args: {} });
+
+    expect(result).toEqual({
+      v: 2,
+      id: TOKEN,
+      ok: false,
+      error: { code: "internal", message: "leak [redacted] leak" },
+    });
+  });
+
+  test("rejects tokens shorter than 32 characters as not_configured without fetching", async () => {
+    let fetched = false;
+    const handler = createSideRpcHandler({
+      settings: settings({ endpoint: "https://host", token: "a" }),
+      fetchImpl: async () => {
+        fetched = true;
+        return {};
+      },
+    });
+
     const result = await handler({ v: 2, id: "id-1", op: "system.status", args: {} });
 
-    expect(JSON.stringify(result)).not.toContain("secret-token");
-    expect(JSON.stringify(result)).toContain("[redacted]");
+    expect(result).toMatchObject({
+      v: 2,
+      id: "id-1",
+      ok: false,
+      error: { code: "not_configured" },
+    });
+    expect(fetched).toBe(false);
   });
 });

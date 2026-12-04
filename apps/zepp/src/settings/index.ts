@@ -20,13 +20,16 @@ AppSettingsPage({
           value: token,
           type: "password",
           onChange: (value) => {
-            props.settingsStorage.setItem("token", String(value || "").trim());
+            const next = String(value || "").trim();
+            if (next.length === 0 || next.length >= 32) {
+              props.settingsStorage.setItem("token", next);
+            }
           },
         }),
       ]),
       Section({}, [
         Text({
-          text: "Use the https helper URL on your Tailscale tailnet. The token stays in phone storage and is never sent to the watch.",
+          text: "Use the https helper URL on your Tailscale tailnet. Tokens shorter than 32 characters are rejected. The token stays in phone storage and is never sent to the watch.",
         }),
       ]),
     ]);

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+  acceptsThreadResult,
   beginSend,
+  bindThreadResults,
   canSend,
   completeSend,
   composeDraft,
@@ -73,6 +75,24 @@ describe("thread draft state machine", () => {
     expect(afterStale.draftText).toBe("new");
     expect(afterStale.requestId).toBe("new-id");
     expect(afterStale.lifecycle).toBe("idle");
+  });
+
+  test("discards completions bound to a replaced page instance or thread", () => {
+    let firstPage = composeDraft(initialThreadState("t1", 1), "hello", "stable-id");
+    firstPage = beginSend(firstPage).state;
+    const firstBinding = bindThreadResults(firstPage);
+    const replacedPage = initialThreadState("t1", 2);
+    const otherThread = initialThreadState("t2", 1);
+
+    expect(acceptsThreadResult(firstBinding, firstPage)).toBe(true);
+    expect(acceptsThreadResult(firstBinding, replacedPage)).toBe(false);
+    expect(acceptsThreadResult(firstBinding, otherThread)).toBe(false);
+    expect(completeSend(replacedPage, "stable-id", sendSuccess("stable-id"), firstBinding)).toBe(
+      replacedPage
+    );
+    expect(
+      completeSend(firstPage, "stable-id", sendSuccess("stable-id"), firstBinding).lifecycle
+    ).toBe("delivered");
   });
 
   test("canned prompts cycle and then clear", () => {

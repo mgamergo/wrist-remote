@@ -64,6 +64,11 @@ export function buildWatchRequest<Op extends OperationName>(
   return { v: 2, id, op, args: args as RpcRequestEnvelope["args"] };
 }
 
+function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  const actual = Object.keys(value);
+  return actual.length === keys.length && keys.every((key) => actual.indexOf(key) >= 0);
+}
+
 function failure<Op extends OperationName>(
   id: RequestId,
   op: Op,
@@ -86,11 +91,15 @@ export async function callWatchRpc<Op extends OperationName>(
     return failure(request.id, op, "network");
   }
 
-  if (!isRecord(response) || response.id !== request.id || response.op !== op) {
+  if (!isRecord(response) || response.v !== 2) {
     return failure(request.id, op, "bad_response");
   }
 
-  if (response.ok === true && "result" in response) {
+  if (
+    response.ok === true &&
+    response.id === request.id &&
+    hasOnlyKeys(response, ["v", "id", "ok", "result"])
+  ) {
     // The Side Service has already validated this result against the contract.
     // The watch deliberately avoids bundling zod and only checks envelope shape.
     return { ok: true, id: request.id, op, result: response.result as ResultOf<Op> };
@@ -98,10 +107,19 @@ export async function callWatchRpc<Op extends OperationName>(
 
   if (
     response.ok === false &&
+    (response.id === request.id || response.id === null) &&
+    hasOnlyKeys(response, ["v", "id", "ok", "error"]) &&
     isRecord(response.error) &&
-    typeof response.error.code === "string"
+    hasOnlyKeys(response.error, ["code", "message"]) &&
+    typeof response.error.code === "string" &&
+    typeof response.error.message === "string"
   ) {
-    return failure(request.id, op, response.error.code);
+    return {
+      ok: false,
+      id: request.id,
+      op,
+      error: { code: response.error.code, message: response.error.message },
+    };
   }
 
   return failure(request.id, op, "bad_response");
