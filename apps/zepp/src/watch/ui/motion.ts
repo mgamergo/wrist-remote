@@ -125,7 +125,7 @@ function animateWithTicker(
       if (local < 0) continue;
       applyProp(target, step.prop, lerp(step.from, step.to, ease(step.rate ?? "easeinout", local)));
     }
-    if (done) onComplete?.();
+    if (done && onComplete) onComplete();
     return !done;
   });
   return { stop: remove };

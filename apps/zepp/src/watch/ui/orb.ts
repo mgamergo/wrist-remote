@@ -63,7 +63,7 @@ export function createOrb(cx: number, cy: number, size: OrbSize, withRings: bool
   function stopMotion(): void {
     for (const anim of anims) anim.stop();
     anims = [];
-    stopSpin?.();
+    if (stopSpin) stopSpin();
     stopSpin = null;
   }
 

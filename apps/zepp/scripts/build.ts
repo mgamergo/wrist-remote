@@ -70,6 +70,11 @@ function stage(): void {
   }
 }
 
+// `name?.()` followed by another statement crashes QJSC 1.0.2 ("unconsistent stack size")
+// once Zeus wraps the page in with(context). `zeus build` downlevels `?.` first and hides
+// the bug; `zeus preview` does not. Member calls such as `a.b?.()` are unaffected.
+const BARE_OPTIONAL_CALL = /(?:^|[^.\w$])[A-Za-z_$][\w$]*\?\.\(/;
+
 function assertWatchBundlesExcludeZod(): void {
   const watchFiles = [
     "app.js",
@@ -84,6 +89,13 @@ function assertWatchBundlesExcludeZod(): void {
     const text = requireText(path);
     if (text.includes("ZodError") || text.includes("$Zod") || text.includes("zod/mini")) {
       throw new Error(`watch bundle unexpectedly contains zod: ${file}`);
+    }
+    const optionalCall = BARE_OPTIONAL_CALL.exec(text);
+    if (optionalCall) {
+      throw new Error(
+        `watch bundle ${file} contains a bare optional call "${optionalCall[0].trim()}"; ` +
+          "QJSC miscompiles it inside Zepp's with() wrapper during zeus preview. Use an if instead."
+      );
     }
   }
 }

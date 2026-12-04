@@ -50,7 +50,7 @@ Page(
       alive = false;
       orb?.stop();
       ticker.clear();
-      stopClock?.();
+      if (stopClock) stopClock();
       orb = null;
       hostname = null;
       statusLine = null;

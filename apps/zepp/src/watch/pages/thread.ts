@@ -404,7 +404,7 @@ Page(
       ticker.clear();
       ui?.orb.stop();
       ui?.orbSmall.stop();
-      stopClock?.();
+      if (stopClock) stopClock();
       replyWatch = null;
       page = null;
       ui = null;

@@ -19,10 +19,11 @@ import { drawButton, drawCheck, drawDot, drawGlow, drawOrb } from "./assets/draw
 import type { RgbaImage } from "./assets/png";
 import { encodePng } from "./assets/png";
 
-// Pixel widths of the Active 2 screens. Assets are rendered at device resolution so the
-// watch never rescales them; pages use the same makeScreenScale() rounding at runtime.
+// Assets are authored at each target's app.json designWidth: Zeus resizes them to the
+// device itself (round 480 → 466 px), so rendering at device size would shrink them twice.
+// The square target's designWidth already equals its 390 px screen, so it is not resized.
 const TARGETS = [
-  { dir: "round.r", width: 466, height: 466 },
+  { dir: "round.r", width: 480, height: 480 },
   { dir: "square.s", width: 390, height: 450 },
 ] as const;
 

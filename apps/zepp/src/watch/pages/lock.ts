@@ -35,7 +35,7 @@ function setButtonPressed(pressed: boolean): void {
 function release(): void {
   if (hold.kind !== "holding") return;
   hold = stepHold(hold, { type: "release" });
-  stopTick?.();
+  if (stopTick) stopTick();
   stopTick = null;
   setButtonPressed(false);
   render(Date.now());
@@ -44,7 +44,7 @@ function release(): void {
 }
 
 function confirmLock(): void {
-  stopTick?.();
+  if (stopTick) stopTick();
   stopTick = null;
   setButtonPressed(false);
   buzz();

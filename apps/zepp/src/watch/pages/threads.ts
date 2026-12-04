@@ -113,7 +113,7 @@ Page(
 
     onDestroy(): void {
       alive = false;
-      stopClock?.();
+      if (stopClock) stopClock();
       message = null;
     },
   })
