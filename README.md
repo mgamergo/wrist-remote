@@ -50,9 +50,9 @@ Errors use protocol codes such as `unauthorized`, `invalid_args`, `not_found`, `
 `t3.sendPrompt` is the only mutating operation with duplicate protection:
 
 - Request ids are 1–64 URL-safe characters; generated ids are 16 characters. Clients reuse the same id when retrying one logical prompt.
-- The helper stores send outcomes in durable SQLite (`stateFile`) for 30 days. Reusing the same id and same arguments replays the stored success or `delivery_unknown` error without invoking T3 again.
+- The helper stores send outcomes in durable SQLite (`stateFile`) indefinitely. Reusing the same id and same arguments replays the stored success or `delivery_unknown` error without invoking T3 again.
 - In-flight duplicate requests join the same send. Reusing an id with different arguments is `invalid_args`.
-- A durable claim is written before invoking T3. If the helper crashes or times out after the CLI may have accepted the prompt, the result is conservative `delivery_unknown`; check the thread before writing a new prompt. Unresolved claims are retained rather than TTL-pruned.
+- A durable claim is written before invoking T3. If the helper crashes or times out after the CLI may have accepted the prompt, the result is conservative `delivery_unknown`; check the thread before writing a new prompt. Unresolved claims are also retained indefinitely.
 - `t3_unavailable` and `not_found` happen before acceptance is possible and clear the claim, so a later retry can proceed.
 - The `zpr` CLI retries one ambiguous network/timeout/bad-response failure with the same id. The watch keeps one composed draft's id across manual retries; after `delivery_unknown` it deliberately points the user at **↻ Reply** instead of blind resending.
 
@@ -239,7 +239,7 @@ If the target runtime is too constrained for zod, follow the Zepp watch's smalle
 - T3 integration depends on T3 CLI output shape; receipt or list/show changes can make operations fail closed.
 - Round and square Zepp targets are built; band screens need layout work.
 - Voice dictation varies by model/region and may require phone connectivity.
-- Delivery dedupe lasts 30 days for completed outcomes and is local to one helper database; it is not a distributed exactly-once guarantee.
+- Delivery dedupe for completed outcomes is indefinite but local to one helper database; it is not a distributed exactly-once guarantee.
 - Phone locked/background behavior is controlled by Android/iOS and OEM battery policy, not by this repo.
 - No physical watch/phone/simulator validation or acceptance-test execution has happened yet.
 

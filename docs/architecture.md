@@ -84,8 +84,9 @@ sequenceDiagram
 Important details:
 
 - `argsDigest` is SHA-256 of canonical `{threadId,text}` JSON. Same id with different arguments is rejected as `invalid_args`.
-- Concurrent duplicates are joined in memory. Completed outcomes are durable in SQLite for 30 days.
-- Claims are intentionally durable and are not removed by outcome TTL pruning. An unresolved claim means acceptance cannot be ruled out, so it is replayed as `delivery_unknown` rather than retried blindly.
+- Concurrent duplicates are joined in memory. Completed outcomes are durable in SQLite indefinitely.
+- Claims are intentionally durable and are never pruned. An unresolved claim means acceptance cannot be ruled out, so it is replayed as `delivery_unknown` rather than retried blindly.
+- Outcome rows are tiny (usually a few hundred bytes). Even at a conservative 1 KiB per row, 10 sends every day for 10 years is about 36,500 rows and under 40 MiB, so indefinite retention is preferable to losing duplicate protection.
 - The outer operation timeout is 12 seconds. If it fires after submission may have happened, the helper stores `delivery_unknown` even if the T3 CLI later confirms; this favors duplicate avoidance over optimistic acknowledgement.
 - The Side Service uses a 20-second fetch timeout, so normally the helper's 12-second answer arrives first.
 - A valid receipt requires the requested `threadId`, a non-empty `messageId`, and `delivery` in `started|queued|steered|restarted`. Exit code 0 alone is not acknowledgement.
@@ -114,7 +115,7 @@ Important details:
 
 **Why:** survives helper restarts and crashes, needs no external service, and is enough for one user/one helper.
 
-**Tradeoff:** this is not distributed exactly-once semantics. Moving the database or running multiple helpers against separate databases weakens duplicate protection. Unresolved claims are conservative and may require a new logical prompt after the user checks T3.
+**Tradeoff:** this is not distributed exactly-once semantics. Moving the database or running multiple helpers against separate databases weakens duplicate protection. Unresolved claims are conservative and may require a new logical prompt after the user checks T3. Indefinite retention means the database grows monotonically, but the estimate above keeps that growth trivial for this single-user helper.
 
 ### Zeus staging pipeline
 

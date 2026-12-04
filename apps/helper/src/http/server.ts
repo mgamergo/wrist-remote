@@ -157,7 +157,7 @@ export function createHelperFetchHandler(
   const pendingSends = new Map<string, PendingSend>();
 
   function cachedSend(id: string): StoredSendRecord | null {
-    return options.idempotencyStore.get(id, now());
+    return options.idempotencyStore.get(id);
   }
 
   async function sendWithIdempotency(

@@ -20,15 +20,12 @@ export type SendClaim = {
 export type ClaimResult = { status: "claimed" } | { status: "existing"; claim: SendClaim };
 
 export interface IdempotencyStore {
-  get(id: string, now?: number): StoredSendRecord | null;
+  get(id: string): StoredSendRecord | null;
   claim(id: string, argsDigest: string, now?: number): ClaimResult;
   completeClaim(id: string, argsDigest: string, outcome: StoredSendOutcome, now?: number): void;
   clearClaim(id: string, argsDigest: string): void;
-  prune(now?: number): void;
   close(): void;
 }
-
-export const IDEMPOTENCY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 type OutcomeRow = {
   kind: string;
@@ -60,28 +57,15 @@ function decodeOutcomeRow(row: OutcomeRow | undefined): StoredSendRecord | null 
   return null;
 }
 
-function isExpired(at: number, now: number, ttlMs: number): boolean {
-  return now - at >= ttlMs;
-}
-
 export class MemoryIdempotencyStore implements IdempotencyStore {
   private readonly outcomes = new Map<string, { at: number; record: StoredSendRecord }>();
   private readonly claims = new Map<string, SendClaim>();
 
-  constructor(private readonly ttlMs = IDEMPOTENCY_TTL_MS) {}
-
-  get(id: string, now = Date.now()): StoredSendRecord | null {
-    const entry = this.outcomes.get(id);
-    if (!entry) return null;
-    if (isExpired(entry.at, now, this.ttlMs)) {
-      this.outcomes.delete(id);
-      return null;
-    }
-    return entry.record;
+  get(id: string): StoredSendRecord | null {
+    return this.outcomes.get(id)?.record ?? null;
   }
 
   claim(id: string, argsDigest: string, now = Date.now()): ClaimResult {
-    this.prune(now);
     const existing = this.claims.get(id);
     if (existing) return { status: "existing", claim: existing };
     this.claims.set(id, { argsDigest, at: now });
@@ -94,7 +78,6 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
     outcome: StoredSendOutcome,
     now = Date.now()
   ): void {
-    this.prune(now);
     this.outcomes.set(id, { at: now, record: { argsDigest, outcome } });
     this.clearClaim(id, argsDigest);
   }
@@ -104,22 +87,13 @@ export class MemoryIdempotencyStore implements IdempotencyStore {
     if (existing?.argsDigest === argsDigest) this.claims.delete(id);
   }
 
-  prune(now = Date.now()): void {
-    for (const [id, entry] of this.outcomes) {
-      if (isExpired(entry.at, now, this.ttlMs)) this.outcomes.delete(id);
-    }
-  }
-
   close(): void {}
 }
 
 export class SqliteIdempotencyStore implements IdempotencyStore {
   private readonly database: Database;
 
-  constructor(
-    filename: string,
-    private readonly ttlMs = IDEMPOTENCY_TTL_MS
-  ) {
+  constructor(filename: string) {
     fs.mkdirSync(path.dirname(filename), { recursive: true });
     this.database = new Database(filename, { create: true });
     this.database.run(`
@@ -139,11 +113,9 @@ export class SqliteIdempotencyStore implements IdempotencyStore {
         at INTEGER NOT NULL
       )
     `);
-    this.prune();
   }
 
-  get(id: string, now = Date.now()): StoredSendRecord | null {
-    this.prune(now);
+  get(id: string): StoredSendRecord | null {
     const row = this.database
       .query("SELECT kind, result_json, message, args_digest, at FROM send_outcomes WHERE id = ?")
       .get(id) as OutcomeRow | undefined;
@@ -156,7 +128,6 @@ export class SqliteIdempotencyStore implements IdempotencyStore {
   }
 
   claim(id: string, argsDigest: string, now = Date.now()): ClaimResult {
-    this.prune(now);
     const inserted = this.database.run(
       "INSERT OR IGNORE INTO send_claims (id, args_digest, at) VALUES (?, ?, ?)",
       [id, argsDigest, now]
@@ -177,7 +148,6 @@ export class SqliteIdempotencyStore implements IdempotencyStore {
     outcome: StoredSendOutcome,
     now = Date.now()
   ): void {
-    this.prune(now);
     this.database.run("BEGIN");
     try {
       this.database.run(
@@ -205,10 +175,6 @@ export class SqliteIdempotencyStore implements IdempotencyStore {
 
   clearClaim(id: string, argsDigest: string): void {
     this.database.run("DELETE FROM send_claims WHERE id = ? AND args_digest = ?", [id, argsDigest]);
-  }
-
-  prune(now = Date.now()): void {
-    this.database.run("DELETE FROM send_outcomes WHERE ? - at >= ?", [now, this.ttlMs]);
   }
 
   close(): void {
