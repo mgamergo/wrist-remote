@@ -39,7 +39,7 @@ Both values stay in Zepp phone settings storage. The token is injected only by t
 2. Add a matching `{ key, deviceName }` entry in `scripts/build.ts`; use a device name printed by Zeus.
 3. For model-specific targeting instead of screen-feature targeting, replace `platforms` with `{ "name", "deviceSource" }` entries from Zepp's official device list.
 
-The app requires API_LEVEL 4.0+ for the system keyboard. Voice input depends on model/region; the app falls back to the character keyboard and canned prompts.
+The app requires API_LEVEL 4.0+ for the system keyboard. Voice input depends on model/region; if `createKeyboard` throws, the app retries with the character keyboard, while manual typing and canned prompts remain user-selected fallbacks.
 
 ## Icon attribution
 
