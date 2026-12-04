@@ -14,6 +14,8 @@ describe("error codes", () => {
       "t3_unavailable",
       "delivery_unknown",
       "timeout",
+      "network",
+      "not_configured",
       "internal",
     ]);
   });
@@ -30,6 +32,8 @@ describe("error codes", () => {
       t3_unavailable: 502,
       delivery_unknown: 502,
       timeout: 504,
+      network: 502,
+      not_configured: 503,
       internal: 500,
     });
     expect(Object.keys(ERROR_HTTP_STATUS).sort()).toEqual([...ERROR_CODES].sort());
@@ -39,6 +43,6 @@ describe("error codes", () => {
     for (const code of ERROR_CODES) {
       expect(errorCodeSchema.safeParse(code).success).toBe(true);
     }
-    expect(errorCodeSchema.safeParse("network").success).toBe(false);
+    expect(errorCodeSchema.safeParse("bad_response").success).toBe(false);
   });
 });

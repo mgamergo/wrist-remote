@@ -80,7 +80,7 @@ describe("response envelopes", () => {
       { ...success, id: null },
       { ...success, extra: true },
       { ...failure, extra: true },
-      { ...failure, error: { code: "network", message: "client-side only" } },
+      { ...failure, error: { code: "bad_response", message: "client-side only" } },
       { ...failure, error: { code: "timeout", message: "x", extra: true } },
       { ...failure, error: { code: "timeout" } },
       { v: PROTOCOL_VERSION, id: validRequest.id, ok: true },

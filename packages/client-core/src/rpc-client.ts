@@ -12,7 +12,7 @@ import { errorMessage } from "./messages";
 import { generateRequestId } from "./request-id";
 import type { Transport } from "./transport";
 
-export type RpcFailureCode = ErrorCode | Extract<ClientErrorCode, "network" | "bad_response">;
+export type RpcFailureCode = ErrorCode | ClientErrorCode;
 
 export type RpcFailure<Op extends OperationName = OperationName> = {
   ok: false;

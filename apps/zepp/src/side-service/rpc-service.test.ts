@@ -66,6 +66,39 @@ describe("createSideRpcHandler", () => {
     if (result.ok) expect(result.result.hostname).toBe("host");
   });
 
+  test("preserves relay network and not_configured failures through ZML to client-core", async () => {
+    async function callWithHandler(handler: ReturnType<typeof createSideRpcHandler>) {
+      const requester: ZmlRequester = {
+        async request<T>(data: { method: string; params: Record<string, unknown> }): Promise<T> {
+          return (await handler(data.params)) as T;
+        },
+      };
+      return new RpcClient(createZmlTransport(requester)).call(
+        "system.status",
+        {},
+        { requestId: "zml-id" }
+      );
+    }
+
+    const networkHandler = createSideRpcHandler({
+      settings: settings({ endpoint: "https://host.tailnet.ts.net", token: TOKEN }),
+      fetchImpl: async () => {
+        throw new Error("offline");
+      },
+    });
+    const networkResult = await callWithHandler(networkHandler);
+    expect(networkResult.ok).toBe(false);
+    if (!networkResult.ok) expect(networkResult.error.code).toBe("network");
+
+    const unconfiguredHandler = createSideRpcHandler({
+      settings: settings({ endpoint: "", token: "" }),
+      fetchImpl: async () => ({}),
+    });
+    const unconfiguredResult = await callWithHandler(unconfiguredHandler);
+    expect(unconfiguredResult.ok).toBe(false);
+    if (!unconfiguredResult.ok) expect(unconfiguredResult.error.code).toBe("not_configured");
+  });
+
   test("rejects unknown operations before fetching", async () => {
     let fetched = false;
     const handler = createSideRpcHandler({

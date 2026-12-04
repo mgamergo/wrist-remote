@@ -11,6 +11,9 @@ export const ERROR_CODES = [
   "t3_unavailable",
   "delivery_unknown",
   "timeout",
+  // Relay/client-side operational codes; helper HTTP does not emit them.
+  "network",
+  "not_configured",
   "internal",
 ] as const;
 
@@ -29,5 +32,8 @@ export const ERROR_HTTP_STATUS = {
   t3_unavailable: 502,
   delivery_unknown: 502,
   timeout: 504,
+  // Fallback HTTP mappings for the relay/client-side codes above.
+  network: 502,
+  not_configured: 503,
   internal: 500,
 } as const satisfies Record<ErrorCode, number>;

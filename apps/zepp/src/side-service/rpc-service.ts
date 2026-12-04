@@ -12,7 +12,7 @@ import { isValidHelperEndpoint } from "../transport/endpoint";
 import type { ZeppFetchImpl } from "../transport/zepp-fetch-transport";
 import { createZeppFetchTransport } from "../transport/zepp-fetch-transport";
 
-export type SideFailureCode = ErrorCode | "network" | "bad_response" | "not_configured";
+export type SideFailureCode = ErrorCode | "bad_response";
 
 export type SideRpcErrorEnvelope = {
   v: typeof PROTOCOL_VERSION;

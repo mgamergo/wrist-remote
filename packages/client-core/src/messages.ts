@@ -1,6 +1,6 @@
 import type { ErrorCode } from "@zpr/contract/errors";
 
-export type ClientErrorCode = "network" | "not_configured" | "bad_response";
+export type ClientErrorCode = "bad_response";
 export type DisplayableErrorCode = ErrorCode | ClientErrorCode;
 
 const ERROR_MESSAGES = {

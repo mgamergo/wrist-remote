@@ -124,7 +124,12 @@ describe("RpcClient.call", () => {
       null,
       { v: 1, id: "id", ok: true, result: {} },
       { v: 2, id: "other-id", ok: true, result: statusResult() },
-      { v: 2, id: "request-id", ok: false, error: { code: "network", message: "not protocol" } },
+      {
+        v: 2,
+        id: "request-id",
+        ok: false,
+        error: { code: "bad_response", message: "not protocol" },
+      },
       successEnvelope("request-id", {}),
     ];
 
