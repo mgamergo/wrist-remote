@@ -6,6 +6,7 @@ import { DOT_SIZE, dotAsset } from "../lib/asset-catalog";
 import { PALETTE } from "../lib/palette";
 import { threadSubtitle, threadTone, typeRanges } from "../lib/thread-visual";
 import { clock, go, rpc } from "../ui/chrome";
+import { guarded, showFault } from "../ui/fault";
 import { screen } from "../ui/screen";
 import type { WidgetHandle } from "../ui/widgets";
 import { createList, line, setText } from "../ui/widgets";
@@ -92,22 +93,26 @@ function showThreads(threads: T3ThreadSummary[]): void {
 Page(
   BasePage({
     build(): void {
-      alive = true;
-      stopClock = clock(22, 22);
-      line(56, "Threads", 30);
-      message = line(200, "Loading…", 24, PALETTE.grey);
-      void rpc(this, "t3.listThreads", {}).then((out) => {
-        if (!alive || !message) return;
-        if (!out.ok) {
-          setText(message, out.error.message, PALETTE.red);
-          return;
-        }
-        if (out.result.threads.length === 0) {
-          setText(message, "No threads yet");
-          return;
-        }
-        setText(message, "");
-        showThreads(out.result.threads);
+      guarded("threads page", () => {
+        alive = true;
+        stopClock = clock(22, 22);
+        line(56, "Threads", 30);
+        message = line(200, "Loading…", 24, PALETTE.grey);
+        rpc(this, "t3.listThreads", {})
+          .then((out) => {
+            if (!alive || !message) return;
+            if (!out.ok) {
+              setText(message, out.error.message, PALETTE.red);
+              return;
+            }
+            if (out.result.threads.length === 0) {
+              setText(message, "No threads yet");
+              return;
+            }
+            setText(message, "");
+            showThreads(out.result.threads);
+          })
+          .catch((error: unknown) => showFault("t3.listThreads", error));
       });
     },
 

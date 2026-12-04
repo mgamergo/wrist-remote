@@ -22,6 +22,7 @@ import {
   nextCannedPrompt,
 } from "../lib/thread-state";
 import { buzz, clock, rpc } from "../ui/chrome";
+import { guarded, showFault } from "../ui/fault";
 import { ticker } from "../ui/motion";
 import type { Orb } from "../ui/orb";
 import { createOrb } from "../ui/orb";
@@ -220,47 +221,51 @@ function loadReply(): void {
   if (!page || !threadId) return;
   showReply("Checking…");
   const binding = bindThreadResults(draft);
-  void rpc(page, "t3.getReply", { threadId }).then((out) => {
-    if (!acceptsThreadResult(binding, draft) || view !== "reply") return;
-    if (!out.ok) {
-      showReply(out.error.message);
-      return;
-    }
-    baseline = out.result.reply?.text ?? null;
-    showReply(replyBody(out.result.reply?.text ?? null, out.result.state));
-  });
+  rpc(page, "t3.getReply", { threadId })
+    .then((out) => {
+      if (!acceptsThreadResult(binding, draft) || view !== "reply") return;
+      if (!out.ok) {
+        showReply(out.error.message);
+        return;
+      }
+      baseline = out.result.reply?.text ?? null;
+      showReply(replyBody(out.result.reply?.text ?? null, out.result.state));
+    })
+    .catch((error: unknown) => showFault("t3.getReply", error));
 }
 
 function poll(): void {
   if (!page || !replyWatch) return;
   const binding = bindThreadResults(draft);
   const watch = replyWatch;
-  void rpc(page, "t3.getReply", { threadId }).then((out) => {
-    if (!acceptsThreadResult(binding, draft) || replyWatch !== watch) return;
-    const step = stepReplyWatch(
-      watch,
-      out.ok ? { ok: true, result: out.result } : { ok: false },
-      Date.now()
-    );
-    switch (step.kind) {
-      case "continue":
-        replyWatch = step.watch;
-        later(poll, REPLY_POLL_INTERVAL_MS);
-        return;
-      case "ready":
-        stopWatching();
-        baseline = step.reply;
-        draft = clearDraft(draft);
-        buzz();
-        showReply(replyBody(step.reply, step.state));
-        return;
-      case "timeout":
-      case "failed":
-        stopWatching();
-        watchPhase = step.kind;
-        render();
-    }
-  });
+  rpc(page, "t3.getReply", { threadId })
+    .then((out) => {
+      if (!acceptsThreadResult(binding, draft) || replyWatch !== watch) return;
+      const step = stepReplyWatch(
+        watch,
+        out.ok ? { ok: true, result: out.result } : { ok: false },
+        Date.now()
+      );
+      switch (step.kind) {
+        case "continue":
+          replyWatch = step.watch;
+          later(poll, REPLY_POLL_INTERVAL_MS);
+          return;
+        case "ready":
+          stopWatching();
+          baseline = step.reply;
+          draft = clearDraft(draft);
+          buzz();
+          showReply(replyBody(step.reply, step.state));
+          return;
+        case "timeout":
+        case "failed":
+          stopWatching();
+          watchPhase = step.kind;
+          render();
+      }
+    })
+    .catch((error: unknown) => showFault("t3.getReply", error));
 }
 
 /** After a real delivery receipt: flash "Delivered", then follow the thread until it replies. */
@@ -285,21 +290,25 @@ function send(): void {
   const { id, text: promptText } = started.request;
   render();
   const binding = bindThreadResults(draft);
-  void rpc(page, "t3.sendPrompt", { threadId, text: promptText }, id).then((out) => {
-    if (!acceptsThreadResult(binding, draft)) return;
-    draft = completeSend(draft, id, out, binding);
-    if (draft.lifecycle === "delivered") startWatching();
-    render();
-  });
+  rpc(page, "t3.sendPrompt", { threadId, text: promptText }, id)
+    .then((out) => {
+      if (!acceptsThreadResult(binding, draft)) return;
+      draft = completeSend(draft, id, out, binding);
+      if (draft.lifecycle === "delivered") startWatching();
+      render();
+    })
+    .catch((error: unknown) => showFault("t3.sendPrompt", error));
 }
 
 function loadBaseline(): void {
   if (!page || !threadId) return;
   const binding = bindThreadResults(draft);
-  void rpc(page, "t3.getReply", { threadId }).then((out) => {
-    if (!acceptsThreadResult(binding, draft) || !out.ok || baseline !== undefined) return;
-    baseline = out.result.reply?.text ?? null;
-  });
+  rpc(page, "t3.getReply", { threadId })
+    .then((out) => {
+      if (!acceptsThreadResult(binding, draft) || !out.ok || baseline !== undefined) return;
+      baseline = out.result.reply?.text ?? null;
+    })
+    .catch((error: unknown) => showFault("t3.getReply", error));
 }
 
 function buildWidgets(): Widgets {
@@ -391,11 +400,13 @@ Page(
     },
 
     build(): void {
-      page = this;
-      stopClock = clock();
-      ui = buildWidgets();
-      render();
-      loadBaseline();
+      guarded("thread page", () => {
+        page = this;
+        stopClock = clock();
+        ui = buildWidgets();
+        render();
+        loadBaseline();
+      });
     },
 
     onDestroy(): void {

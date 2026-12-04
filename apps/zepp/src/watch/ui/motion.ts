@@ -1,6 +1,7 @@
 import { anim_status, prop } from "@zos/ui";
 import type { Easing } from "../lib/motion-math";
 import { ease, lerp } from "../lib/motion-math";
+import { showFault } from "./fault";
 import type { WidgetHandle } from "./widgets";
 
 /**
@@ -57,7 +58,7 @@ function propId(name: AnimProp): number | undefined {
 
 /**
  * Starts a native animation. `repeat` follows the firmware: -1 loops forever, 0 plays once.
- * Falls back to the JS ticker when the firmware does not expose prop.ANIM.
+ * Falls back to the JS ticker when the firmware does not expose prop.ANIM or a property id.
  */
 export function animate(
   target: WidgetHandle,
@@ -66,11 +67,14 @@ export function animate(
   onComplete?: () => void
 ): AnimHandle {
   const animProp = props.ANIM;
-  if (typeof animProp === "number") {
+  const ids = steps.map((step) => propId(step.prop));
+  // Handing the firmware an undefined anim_prop is not a recoverable error, so every
+  // property must resolve before the native path is used.
+  if (typeof animProp === "number" && ids.every((id) => typeof id === "number")) {
     try {
       const id = target.setProperty(animProp, {
-        anim_steps: steps.map((step) => ({
-          anim_prop: propId(step.prop),
+        anim_steps: steps.map((step, index) => ({
+          anim_prop: ids[index],
           anim_from: step.from,
           anim_to: step.to,
           anim_rate: step.rate ?? "easeinout",
@@ -180,7 +184,13 @@ class Ticker {
   private tick(): void {
     const now = Date.now();
     this.callbacks.forEach((callback) => {
-      if (callback(now) === false) this.callbacks.delete(callback);
+      let keep: boolean | undefined = false;
+      try {
+        keep = callback(now);
+      } catch (error) {
+        showFault("animation frame", error);
+      }
+      if (keep === false) this.callbacks.delete(callback);
     });
     if (this.callbacks.size === 0) this.stopTimer();
   }

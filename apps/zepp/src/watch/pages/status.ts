@@ -5,6 +5,7 @@ import { PALETTE } from "../lib/palette";
 import type { StatusSummary } from "../lib/status-view";
 import { summarizeStatus } from "../lib/status-view";
 import { rpc } from "../ui/chrome";
+import { guarded, showFault } from "../ui/fault";
 import { ticker } from "../ui/motion";
 import type { ArcHandle, WidgetHandle } from "../ui/widgets";
 import { arc, line, onTap, setText, setVisible } from "../ui/widgets";
@@ -58,35 +59,39 @@ function show(summary: StatusSummary): void {
 function refresh(): void {
   if (!page) return;
   if (hostname) setText(hostname, "…", PALETTE.grey);
-  void rpc(page, "system.status", {}).then((out) => {
-    if (!page) return;
-    if (!out.ok) {
-      if (hostname) setText(hostname, "Offline", PALETTE.red);
-      if (uptime) setText(uptime, out.error.message, PALETTE.grey);
-      return;
-    }
-    show(summarizeStatus(out.result));
-  });
+  rpc(page, "system.status", {})
+    .then((out) => {
+      if (!page) return;
+      if (!out.ok) {
+        if (hostname) setText(hostname, "Offline", PALETTE.red);
+        if (uptime) setText(uptime, out.error.message, PALETTE.grey);
+        return;
+      }
+      show(summarizeStatus(out.result));
+    })
+    .catch((error: unknown) => showFault("system.status", error));
 }
 
 Page(
   BasePage({
     build(): void {
-      page = this;
-      rings = [
-        ring(206, PALETTE.accent, 1200),
-        ring(178, PALETTE.memory, 1400),
-        ring(150, PALETTE.load, 1600),
-      ];
-      hostname = line(166, "…", 38);
-      uptime = line(216, "", 20, PALETTE.grey);
-      legend = [
-        line(258, "", 18, PALETTE.accent),
-        line(286, "", 18, PALETTE.memory),
-        line(314, "", 18, PALETTE.load),
-      ];
-      onTap(hostname, refresh);
-      refresh();
+      guarded("status page", () => {
+        page = this;
+        rings = [
+          ring(206, PALETTE.accent, 1200),
+          ring(178, PALETTE.memory, 1400),
+          ring(150, PALETTE.load, 1600),
+        ];
+        hostname = line(166, "…", 38);
+        uptime = line(216, "", 20, PALETTE.grey);
+        legend = [
+          line(258, "", 18, PALETTE.accent),
+          line(286, "", 18, PALETTE.memory),
+          line(314, "", 18, PALETTE.load),
+        ];
+        onTap(hostname, refresh);
+        refresh();
+      });
     },
 
     onDestroy(): void {

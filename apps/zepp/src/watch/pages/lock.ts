@@ -7,6 +7,7 @@ import { holdProgress, stepHold } from "../lib/hold-to-confirm";
 import { sweepAngles } from "../lib/motion-math";
 import { PALETTE } from "../lib/palette";
 import { buzz, rpc } from "../ui/chrome";
+import { guarded, showFault } from "../ui/fault";
 import { ticker } from "../ui/motion";
 import type { ArcHandle, WidgetHandle } from "../ui/widgets";
 import { arc, image, line, setSrc, setText, setVisible } from "../ui/widgets";
@@ -50,19 +51,21 @@ function confirmLock(): void {
   buzz();
   if (label) setText(label, "Locking…", PALETTE.text);
   if (!page) return;
-  void rpc(page, "system.lockScreen", {}).then((out) => {
-    if (!page) return;
-    locked = out.ok && out.result.locked === true;
-    if (locked) {
-      if (label) setText(label, "Locked", PALETTE.text);
-      if (sub) setText(sub, "your PC screen is locked", PALETTE.grey);
-      return;
-    }
-    hold = { kind: "idle" };
-    render(Date.now());
-    if (label) setText(label, "Couldn't lock", PALETTE.red);
-    if (sub) setText(sub, out.ok ? "not confirmed" : out.error.message, PALETTE.grey);
-  });
+  rpc(page, "system.lockScreen", {})
+    .then((out) => {
+      if (!page) return;
+      locked = out.ok && out.result.locked === true;
+      if (locked) {
+        if (label) setText(label, "Locked", PALETTE.text);
+        if (sub) setText(sub, "your PC screen is locked", PALETTE.grey);
+        return;
+      }
+      hold = { kind: "idle" };
+      render(Date.now());
+      if (label) setText(label, "Couldn't lock", PALETTE.red);
+      if (sub) setText(sub, out.ok ? "not confirmed" : out.error.message, PALETTE.grey);
+    })
+    .catch((error: unknown) => showFault("system.lockScreen", error));
 }
 
 function press(): void {
@@ -84,18 +87,20 @@ function press(): void {
 Page(
   BasePage({
     build(): void {
-      page = this;
-      hold = { kind: "idle" };
-      locked = false;
-      arc(240, 240, 200, 14, PALETTE.track, 0, 359.5);
-      fill = arc(240, 240, 200, 14, PALETTE.red, 270, 270);
-      setVisible(fill.widget, false);
-      button = image(buttonAsset("lockHold"), 240, 206, BUTTONS.lockHold.size);
-      label = line(300, "Hold to lock", 30);
-      sub = line(342, "release to cancel", 19, PALETTE.grey);
-      button.addEventListener(event.CLICK_DOWN, press);
-      button.addEventListener(event.CLICK_UP, release);
-      button.addEventListener(event.MOVE_OUT, release);
+      guarded("lock page", () => {
+        page = this;
+        hold = { kind: "idle" };
+        locked = false;
+        arc(240, 240, 200, 14, PALETTE.track, 0, 359.5);
+        fill = arc(240, 240, 200, 14, PALETTE.red, 270, 270);
+        setVisible(fill.widget, false);
+        button = image(buttonAsset("lockHold"), 240, 206, BUTTONS.lockHold.size);
+        label = line(300, "Hold to lock", 30);
+        sub = line(342, "release to cancel", 19, PALETTE.grey);
+        button.addEventListener(event.CLICK_DOWN, press);
+        button.addEventListener(event.CLICK_UP, release);
+        button.addEventListener(event.MOVE_OUT, release);
+      });
     },
 
     onDestroy(): void {
