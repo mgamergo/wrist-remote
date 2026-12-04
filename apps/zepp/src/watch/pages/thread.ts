@@ -87,6 +87,8 @@ let deliveredAt = 0;
 /** Latest assistant reply seen before the current prompt; undefined until first loaded. */
 let baseline: string | null | undefined;
 let shownView: View | null = null;
+/** Bumped whenever the reply view is filled, so an older manual read cannot overwrite it. */
+let replyGeneration = 0;
 let timers: number[] = [];
 let stopClock: (() => void) | null = null;
 
@@ -221,9 +223,12 @@ function loadReply(): void {
   if (!page || !threadId) return;
   showReply("Checking…");
   const binding = bindThreadResults(draft);
+  replyGeneration += 1;
+  const generation = replyGeneration;
   rpc(page, "t3.getReply", { threadId })
     .then((out) => {
       if (!acceptsThreadResult(binding, draft) || view !== "reply") return;
+      if (generation !== replyGeneration) return;
       if (!out.ok) {
         showReply(out.error.message);
         return;
@@ -253,6 +258,7 @@ function poll(): void {
           return;
         case "ready":
           stopWatching();
+          replyGeneration += 1;
           baseline = step.reply;
           draft = clearDraft(draft);
           buzz();
@@ -290,14 +296,29 @@ function send(): void {
   const { id, text: promptText } = started.request;
   render();
   const binding = bindThreadResults(draft);
-  rpc(page, "t3.sendPrompt", { threadId, text: promptText }, id)
+  const deliver = (): void => {
+    if (!page) return;
+    rpc(page, "t3.sendPrompt", { threadId, text: promptText }, id)
+      .then((out) => {
+        if (!acceptsThreadResult(binding, draft)) return;
+        draft = completeSend(draft, id, out, binding);
+        if (draft.lifecycle === "delivered") startWatching();
+        render();
+      })
+      .catch((error: unknown) => showFault("t3.sendPrompt", error));
+  };
+  if (baseline !== undefined) {
+    deliver();
+    return;
+  }
+  // Without a baseline the reply watcher cannot tell the old answer from the new one.
+  rpc(page, "t3.getReply", { threadId })
     .then((out) => {
       if (!acceptsThreadResult(binding, draft)) return;
-      draft = completeSend(draft, id, out, binding);
-      if (draft.lifecycle === "delivered") startWatching();
-      render();
+      if (out.ok && baseline === undefined) baseline = out.result.reply?.text ?? null;
+      deliver();
     })
-    .catch((error: unknown) => showFault("t3.sendPrompt", error));
+    .catch((error: unknown) => showFault("t3.getReply", error));
 }
 
 function loadBaseline(): void {
