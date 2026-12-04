@@ -1,3 +1,5 @@
+import { saveEditedToken } from "./settings-input";
+
 AppSettingsPage({
   build(props) {
     const endpoint = props.settingsStorage.getItem("endpoint") || "";
@@ -20,10 +22,7 @@ AppSettingsPage({
           value: token,
           type: "password",
           onChange: (value) => {
-            const next = String(value || "").trim();
-            if (next.length === 0 || next.length >= 32) {
-              props.settingsStorage.setItem("token", next);
-            }
+            saveEditedToken(props.settingsStorage, value);
           },
         }),
       ]),
