@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p tsconfig.test.json",
+    "assets": "bun scripts/generate-assets.ts",
     "build": "bun scripts/build.ts",
     "test": "bun test"
   },
