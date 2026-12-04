@@ -1,0 +1,20 @@
+{
+  "name": "@zpr/zepp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p tsconfig.test.json",
+    "build": "bun scripts/build.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@zpr/client-core": "workspace:*",
+    "@zpr/contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@zeppos/device-types": "4.0.0",
+    "@zeppos/zeus-cli": "1.10.3",
+    "@zeppos/zml": "0.0.43"
+  }
+}

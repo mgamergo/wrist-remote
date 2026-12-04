@@ -1,0 +1,42 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1100393,
+    "appName": "PC Remote",
+    "appType": "app",
+    "version": { "code": 1, "name": "0.1.0" },
+    "vender": "zpr",
+    "description": "Control an Ubuntu PC and T3 threads from your watch",
+    "icon": "icon.png"
+  },
+  "permissions": [],
+  "runtime": {
+    "apiVersion": { "compatible": "4.0", "target": "4.0", "minVersion": "4.0" }
+  },
+  "targets": {
+    "round": {
+      "module": {
+        "page": {
+          "pages": ["page/home", "page/status", "page/lock", "page/threads", "page/thread"]
+        },
+        "app-side": { "path": "app-side/index" },
+        "setting": { "path": "setting/index" }
+      },
+      "platforms": [{ "st": "r", "dw": 480 }],
+      "designWidth": 480
+    },
+    "square": {
+      "module": {
+        "page": {
+          "pages": ["page/home", "page/status", "page/lock", "page/threads", "page/thread"]
+        },
+        "app-side": { "path": "app-side/index" },
+        "setting": { "path": "setting/index" }
+      },
+      "platforms": [{ "st": "s", "dw": 390 }],
+      "designWidth": 390
+    }
+  },
+  "i18n": { "en-US": { "appName": "PC Remote" } },
+  "defaultLanguage": "en-US"
+}

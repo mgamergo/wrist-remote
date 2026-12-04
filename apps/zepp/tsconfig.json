@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2015",
+    "lib": ["ES2015", "ES2020.BigInt"],
+    "skipLibCheck": false,
+    "types": []
+  },
+  "include": ["node_modules/@zeppos/zml/zml.d.ts", "src/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}
