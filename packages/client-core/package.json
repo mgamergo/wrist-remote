@@ -4,7 +4,12 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./format": "./src/format.ts",
+    "./messages": "./src/messages.ts",
+    "./request-id": "./src/request-id.ts",
+    "./transport": "./src/transport.ts",
+    "./rpc-client": "./src/rpc-client.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

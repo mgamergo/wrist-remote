@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@zpr/contract";
+import type { ErrorCode } from "@zpr/contract/errors";
 
 export type ClientErrorCode = "network" | "not_configured" | "bad_response";
 export type DisplayableErrorCode = ErrorCode | ClientErrorCode;
@@ -21,7 +21,7 @@ const ERROR_MESSAGES = {
 } as const satisfies Record<DisplayableErrorCode, string>;
 
 export function isDisplayableErrorCode(code: string): code is DisplayableErrorCode {
-  return Object.hasOwn(ERROR_MESSAGES, code);
+  return Object.keys(ERROR_MESSAGES).indexOf(code) >= 0;
 }
 
 export function errorMessage(code: string): string {
