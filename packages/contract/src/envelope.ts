@@ -37,7 +37,7 @@ export type RpcErrorObject = z.infer<typeof rpcErrorObjectSchema>;
 
 export const rpcErrorEnvelopeSchema = z.strictObject({
   v: z.literal(PROTOCOL_VERSION),
-  id: requestIdSchema,
+  id: z.nullable(requestIdSchema),
   ok: z.literal(false),
   error: rpcErrorObjectSchema,
 });

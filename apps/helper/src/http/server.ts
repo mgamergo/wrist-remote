@@ -25,7 +25,6 @@ import type { IdempotencyStore, StoredSendOutcome, StoredSendRecord } from "../r
 import { authorizeRequest } from "./auth";
 
 const OPERATION_TIMEOUT_MS = 12_000;
-const FALLBACK_ERROR_ID = "invalid_request";
 const DELIVERY_UNKNOWN_MESSAGE = "Delivery unknown — check the thread before resending";
 
 export type HelperHttpOptions = {
@@ -55,7 +54,7 @@ function successResponse(id: RequestId, result: unknown): Response {
   return jsonResponse(200, { v: PROTOCOL_VERSION, id, ok: true, result });
 }
 
-function errorResponse(id: string, code: ErrorCode, message: string): Response {
+function errorResponse(id: string | null, code: ErrorCode, message: string): Response {
   return jsonResponse(ERROR_HTTP_STATUS[code], {
     v: PROTOCOL_VERSION,
     id,
@@ -272,7 +271,7 @@ export function createHelperFetchHandler(
 
     try {
       if (!authorizeRequest(request, options.token)) {
-        response = errorResponse(FALLBACK_ERROR_ID, "unauthorized", "unauthorized");
+        response = errorResponse(null, "unauthorized", "unauthorized");
         outcome = "unauthorized";
       } else {
         const contentType = request.headers.get("content-type") ?? "";
@@ -308,7 +307,7 @@ export function createHelperFetchHandler(
       }
     } catch (error) {
       const exposed = asHelperError(error);
-      const id = logFields.id ?? FALLBACK_ERROR_ID;
+      const id = logFields.id ?? null;
       response = errorResponse(id, exposed.code, exposed.message);
       outcome = exposed.code;
     }
@@ -333,7 +332,7 @@ export function createHelperFetchHandler(
       }
       return jsonResponse(404, { error: "not found" });
     } catch {
-      return errorResponse(FALLBACK_ERROR_ID, "internal", "internal error");
+      return errorResponse(null, "internal", "internal error");
     }
   };
 }

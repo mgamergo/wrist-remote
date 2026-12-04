@@ -65,6 +65,10 @@ describe("response envelopes", () => {
   test("accepts valid success and error envelopes", () => {
     expect(rpcSuccessEnvelopeSchema.parse(success)).toEqual(success);
     expect(rpcErrorEnvelopeSchema.parse(failure)).toEqual(failure);
+    expect(rpcErrorEnvelopeSchema.parse({ ...failure, id: null })).toEqual({
+      ...failure,
+      id: null,
+    });
     expect(rpcResponseEnvelopeSchema.parse(success)).toEqual(success);
     expect(rpcResponseEnvelopeSchema.parse(failure)).toEqual(failure);
   });
@@ -73,6 +77,7 @@ describe("response envelopes", () => {
     const invalid: unknown[] = [
       { ...success, v: 1 },
       { ...success, id: "not valid" },
+      { ...success, id: null },
       { ...success, extra: true },
       { ...failure, extra: true },
       { ...failure, error: { code: "network", message: "client-side only" } },

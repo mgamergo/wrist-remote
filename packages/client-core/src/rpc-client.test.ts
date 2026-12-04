@@ -27,7 +27,7 @@ function successEnvelope(id: RequestId, result: unknown): RpcSuccessEnvelope {
   return { v: PROTOCOL_VERSION, id, ok: true, result };
 }
 
-function errorEnvelope(id: RequestId, code: ErrorCode, message: string): RpcErrorEnvelope {
+function errorEnvelope(id: RequestId | null, code: ErrorCode, message: string): RpcErrorEnvelope {
   return { v: PROTOCOL_VERSION, id, ok: false, error: { code, message } };
 }
 
@@ -80,10 +80,8 @@ describe("RpcClient.call", () => {
     expect(transport.requests.map((request) => request.id)).toEqual(["stable-id_1", "stable-id_1"]);
   });
 
-  test("returns pre-envelope helper errors that use the fallback response id", async () => {
-    const transport = new FakeTransport(() =>
-      errorEnvelope("invalid_request", "unauthorized", "unauthorized")
-    );
+  test("returns pre-envelope helper errors that use a null response id", async () => {
+    const transport = new FakeTransport(() => errorEnvelope(null, "unauthorized", "unauthorized"));
     const client = new RpcClient(transport);
 
     const result = await client.call("system.status", {}, { requestId: "request-id" });

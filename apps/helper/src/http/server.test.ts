@@ -90,7 +90,8 @@ describe("helper HTTP server", () => {
       })
     );
     expect(response.status).toBe(401);
-    const body = (await response.json()) as { ok: boolean; error: { code: string } };
+    const body = (await response.json()) as { id: unknown; ok: boolean; error: { code: string } };
+    expect(body.id).toBeNull();
     expect(body.ok).toBe(false);
     expect(body.error.code).toBe("unauthorized");
   });

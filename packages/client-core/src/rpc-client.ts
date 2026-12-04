@@ -12,8 +12,6 @@ import { errorMessage } from "./messages";
 import { generateRequestId } from "./request-id";
 import type { Transport } from "./transport";
 
-const PRE_ENVELOPE_ERROR_ID = "invalid_request";
-
 export type RpcFailureCode = ErrorCode | Extract<ClientErrorCode, "network" | "bad_response">;
 
 export type RpcFailure<Op extends OperationName = OperationName> = {
@@ -93,9 +91,10 @@ export class RpcClient {
     }
 
     const envelope = rpcResponseEnvelopeSchema.safeParse(response);
-    const preEnvelopeError =
-      envelope.success && !envelope.data.ok && envelope.data.id === PRE_ENVELOPE_ERROR_ID;
-    if (!envelope.success || (envelope.data.id !== id && !preEnvelopeError)) {
+    if (
+      !envelope.success ||
+      (envelope.data.id !== id && !(!envelope.data.ok && envelope.data.id === null))
+    ) {
       return failure(id, op, "bad_response");
     }
 
