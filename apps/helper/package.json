@@ -1,0 +1,18 @@
+{
+  "name": "@zpr/helper",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "bun build ./src/main.ts --compile --outfile ./dist/zpr-helper --target bun"
+  },
+  "dependencies": {
+    "@zpr/client-core": "workspace:*",
+    "@zpr/contract": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

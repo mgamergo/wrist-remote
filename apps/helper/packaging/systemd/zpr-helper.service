@@ -1,0 +1,14 @@
+[Unit]
+Description=Zepp PC Remote helper
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/zpr-helper serve --config %h/.config/zepp-pc-remote/config.json
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,53 @@
+{
+  "thread": {
+    "threadId": "thread-example-1",
+    "projectId": "project-example",
+    "title": "Example planning thread",
+    "link": "https://example.invalid/thread-example-1",
+    "createdBy": "agent",
+    "creationSource": "mcp",
+    "status": "waiting",
+    "latestRunId": "run-example-1",
+    "activeRunId": null,
+    "providerInstanceId": "provider-example",
+    "model": "model-example",
+    "runtimeMode": "full-access",
+    "interactionMode": "default",
+    "linkedPullRequest": null,
+    "pullRequests": [],
+    "pullRequestCount": 0,
+    "openPullRequestCount": 0,
+    "titleRegeneration": null,
+    "lastTitleRegeneration": null,
+    "branch": "main",
+    "worktreePath": null,
+    "parentThreadId": null,
+    "relationshipToParent": null,
+    "runCount": 1,
+    "itemCount": 3,
+    "pendingRequestCount": 0,
+    "archived": false,
+    "settled": false,
+    "settledAt": null,
+    "snoozed": false,
+    "snoozedUntil": null,
+    "pinned": false,
+    "blockedOnThreadWait": false,
+    "pendingBackgroundTasks": [],
+    "createdAt": "2026-01-01T12:00:00.000Z",
+    "updatedAt": "2026-01-01T12:05:00.000Z"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "runId": "run-example-1",
+      "text": "Example user prompt."
+    },
+    {
+      "role": "assistant",
+      "runId": "run-example-1",
+      "text": "Example assistant reply."
+    }
+  ],
+  "error": null
+}
