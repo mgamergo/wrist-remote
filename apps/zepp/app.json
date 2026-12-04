@@ -4,7 +4,7 @@
     "appId": 1100393,
     "appName": "PC Remote",
     "appType": "app",
-    "version": { "code": 1, "name": "0.1.0" },
+    "version": { "code": 5, "name": "0.1.5" },
     "vender": "zpr",
     "description": "Control an Ubuntu PC and T3 threads from your watch",
     "icon": "icon.png"

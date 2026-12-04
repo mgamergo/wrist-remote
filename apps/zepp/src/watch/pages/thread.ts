@@ -1,7 +1,6 @@
 import { BasePage } from "@zeppos/zml/base-page";
 import { SCROLL_MODE_FREE, scrollTo, setScrollMode } from "@zos/page";
-// Namespace access keeps the API_LEVEL 4.2-only keyboard object feature-detectable on 4.0.
-import * as zosUi from "@zos/ui";
+import { createKeyboard, deleteKeyboard, inputType } from "@zos/ui";
 import { px } from "@zos/utils";
 import { truncate } from "@zpr/client-core/format";
 import type { ZmlRequester } from "../../transport/zml-transport";
@@ -19,7 +18,6 @@ import {
   initialThreadState,
   nextCannedPrompt,
 } from "../lib/thread-state";
-import { shouldTryVoiceInput } from "../lib/voice-input";
 import type { WidgetHandle } from "../ui";
 import { button, COLORS, rpc, setText, setVisible, text, title } from "../ui";
 
@@ -79,28 +77,19 @@ function compose(value: string): void {
   }
 }
 
-function voiceChecker(): (() => boolean) | undefined {
-  const api = zosUi.keyboard;
-  if (!api || typeof api.checkVoiceInputAvailable !== "function") return undefined;
-  return () => api.checkVoiceInputAvailable();
-}
-
+// Request VOICE directly. keyboard.checkVoiceInputAvailable() describes custom keyboard
+// widgets, not app pages: it returns false on an Active 2 whose dictation works.
 function openKeyboard(voice: boolean): void {
-  if (voice && !shouldTryVoiceInput(voiceChecker())) {
-    say("Voice unavailable — typing instead", COLORS.err);
-    openKeyboard(false);
-    return;
-  }
   try {
-    zosUi.createKeyboard({
-      inputType: voice ? zosUi.inputType.VOICE : zosUi.inputType.CHAR,
+    createKeyboard({
+      inputType: voice ? inputType.VOICE : inputType.CHAR,
       text: draft.draftText ?? "",
       onComplete: (_ele, result) => {
-        zosUi.deleteKeyboard();
+        deleteKeyboard();
         const value = typeof result.data === "string" ? result.data.trim() : "";
         if (value.length > 0) compose(value);
       },
-      onCancel: () => zosUi.deleteKeyboard(),
+      onCancel: () => deleteKeyboard(),
     });
   } catch {
     if (voice) {
@@ -183,7 +172,7 @@ Page(
       body = null;
       sendButton = null;
       try {
-        zosUi.deleteKeyboard();
+        deleteKeyboard();
       } catch {
         // The keyboard may already be closed by its completion callback.
       }

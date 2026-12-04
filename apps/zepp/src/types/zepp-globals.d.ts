@@ -66,5 +66,4 @@ declare module "@zos/ui" {
     onCancel?: (ele: unknown, result: { data: string }) => void;
   }): void;
   function deleteKeyboard(): void;
-  const keyboard: { checkVoiceInputAvailable: () => boolean } | undefined;
 }

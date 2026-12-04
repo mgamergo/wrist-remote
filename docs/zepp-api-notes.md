@@ -40,9 +40,9 @@ Current implementation hides ZML behind `createZmlTransport`: watch pages send `
 ## Keyboard and voice input
 
 - `createKeyboard({ inputType, text?, onComplete, onCancel })` is API_LEVEL 4.0+. Result text is `result.data`; `deleteKeyboard()` closes it. Source: <https://docs.zepp.com/docs/reference/device-app-api/newAPI/ui/widget/SYSTEM_KEYBOARD/>
-- `inputType` includes `EMOJI`, `NUM`, `CHAR`, and `VOICE` at 4.0; `JSKB` arrives later. API_LEVEL 4.2 adds the richer `keyboard` export from `@zos/ui`, including `keyboard.checkVoiceInputAvailable()`. The app targets 4.0 and accesses `@zos/ui` through a namespace import so the optional 4.2 `keyboard` object can be feature-detected instead of becoming a hard named import on 4.0. Source: <https://docs.zepp.com/docs/reference/device-app-api/newAPI/ui/keyboard/>
+- `inputType` includes `EMOJI`, `NUM`, `CHAR`, and `VOICE` at 4.0; `JSKB` arrives later. On an Active 2 (round), `inputType.VOICE` is `0` and `CHAR` is `1`. API_LEVEL 4.2 adds a `keyboard` export from `@zos/ui` for custom keyboard widgets. Source: <https://docs.zepp.com/docs/reference/device-app-api/newAPI/ui/keyboard/>
 - Voice availability varies by region and device model; built-in text keyboard languages are limited. Source: <https://docs.zepp.com/docs/guides/keyboard/intro/>
-- **UNVERIFIED on hardware:** exact unsupported-voice behavior per model. Current code uses a negative `checkVoiceInputAvailable()` result where the API exists, and otherwise retries with `CHAR` only when `createKeyboard` throws; cancel/silent failure paths are not automatically proven and may require the user to choose `CHAR`.
+- **Verified on an Amazfit Active 2 (round), 2026-12-04:** `createKeyboard({ inputType: inputType.VOICE })` opens dictation. Called from an app page, `keyboard.checkVoiceInputAvailable()` returned `false` and `keyboard.isEnabled()`/`isSelected()` returned `false` even though dictation worked, so these describe custom keyboard widgets and the app must not gate on them. The app falls back to `CHAR` only when `createKeyboard` throws.
 
 ## Side Service background behavior
 
