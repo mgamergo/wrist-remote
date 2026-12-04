@@ -59,7 +59,7 @@ export function createHelperHandlers(
     "system.status": async () => getSystemStatus(),
     "system.lockScreen": async () => lockScreen.lockScreen(),
     "t3.listThreads": async () => t3.listThreads(),
-    "t3.sendPrompt": (args) => t3.sendPrompt(args),
+    "t3.sendPrompt": (args, context) => t3.sendPrompt(args, context),
     "t3.getReply": async (args) => t3.getReply(args),
   };
 }

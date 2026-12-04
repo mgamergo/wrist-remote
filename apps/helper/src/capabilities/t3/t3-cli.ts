@@ -7,7 +7,7 @@ import type {
   T3ThreadSummary,
 } from "@zpr/contract";
 import type { CommandResult, CommandRunner } from "../../platform/process";
-import { helperError, type SendPromptExecution } from "../../rpc/dispatcher";
+import { helperError, type RpcContext, type SendPromptExecution } from "../../rpc/dispatcher";
 import {
   type T3CliMessage,
   t3CliSendReceiptSchema,
@@ -20,7 +20,7 @@ const CLI_TIMEOUT_MS = 10_000;
 
 export type T3Capability = {
   listThreads(): Promise<T3ListThreadsResult>;
-  sendPrompt(args: T3SendPromptArgs): SendPromptExecution;
+  sendPrompt(args: T3SendPromptArgs, context?: RpcContext): SendPromptExecution;
   getReply(args: { threadId: string }): Promise<T3GetReplyResult>;
 };
 
@@ -110,10 +110,13 @@ export function createT3Capability({
       return { threads: (await listRaw()).slice(0, 20) };
     },
 
-    sendPrompt(args) {
+    sendPrompt(args, context) {
       let submissionMayHaveHappened = false;
       const promise = (async (): Promise<T3SendPromptResult> => {
         await requireThread(args.threadId);
+        if (context?.signal?.aborted) {
+          throw helperError("t3_unavailable", "T3 did not accept the message");
+        }
         submissionMayHaveHappened = true;
         const result = await run(["thread", "send", args.threadId, "-", "--json"], args.text);
         const neverRan =

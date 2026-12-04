@@ -84,7 +84,7 @@ sequenceDiagram
 Important details:
 
 - `argsDigest` is SHA-256 of canonical `{threadId,text}` JSON. Same id with different arguments is rejected as `invalid_args`.
-- Concurrent duplicates are joined in memory. Completed outcomes are durable in SQLite for 10 minutes.
+- Concurrent duplicates are joined in memory. Completed outcomes are durable in SQLite for 30 days.
 - Claims are intentionally durable and are not removed by outcome TTL pruning. An unresolved claim means acceptance cannot be ruled out, so it is replayed as `delivery_unknown` rather than retried blindly.
 - The outer operation timeout is 12 seconds. If it fires after submission may have happened, the helper stores `delivery_unknown` even if the T3 CLI later confirms; this favors duplicate avoidance over optimistic acknowledgement.
 - The Side Service uses a 20-second fetch timeout, so normally the helper's 12-second answer arrives first.

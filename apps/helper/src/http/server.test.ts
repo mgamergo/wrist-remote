@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import crypto from "node:crypto";
 import type { T3SendPromptResult } from "@zpr/contract";
+import { createT3Capability } from "../capabilities/t3/t3-cli";
+import type { CommandResult } from "../platform/process";
 import { type HelperHandlers, helperError, type SendPromptExecution } from "../rpc/dispatcher";
-import { MemoryIdempotencyStore } from "../rpc/idempotency";
+import { MemoryIdempotencyStore, type StoredSendOutcome } from "../rpc/idempotency";
 import { createHelperFetchHandler } from "./server";
 
 const token = "test-token-with-at-least-32-chars";
@@ -221,6 +223,134 @@ describe("helper HTTP server", () => {
     expect(((await second.json()) as { error: { code: string } }).error.code).toBe(
       "delivery_unknown"
     );
+    expect(sendCount).toBe(1);
+  });
+
+  test("outer timeout during thread lookup cancels before spawning T3", async () => {
+    let finishLookup: (() => void) | undefined;
+    const lookup = new Promise<void>((resolve) => {
+      finishLookup = resolve;
+    });
+    let sendCount = 0;
+    const commandResult = (stdout: string): CommandResult => ({
+      spawned: true,
+      exitCode: 0,
+      signal: null,
+      killed: false,
+      timedOut: false,
+      stdout,
+      stderr: "",
+      spawnError: null,
+      stdinError: null,
+    });
+    const runner = async (argv: readonly string[]) => {
+      if (argv.includes("list")) {
+        await lookup;
+        return commandResult(
+          JSON.stringify([{ threadId: "thread", title: "Thread", status: "idle" }])
+        );
+      }
+      if (argv.includes("send")) {
+        sendCount += 1;
+        return commandResult(
+          JSON.stringify({ threadId: "thread", messageId: "message", delivery: "queued" })
+        );
+      }
+      return { ...commandResult(""), exitCode: 1 };
+    };
+    const t3 = createT3Capability({ runner, t3Bin: "/fake/t3", project: "/project" });
+    const rpcHandlers: HelperHandlers = {
+      ...handlers(),
+      "t3.sendPrompt": (args, context) => t3.sendPrompt(args, context),
+    };
+    const handler = createHelperFetchHandler({
+      token,
+      maxBodyBytes: 8192,
+      handlers: rpcHandlers,
+      idempotencyStore: new MemoryIdempotencyStore(),
+      logger: { log: () => {} },
+      opTimeoutMs: 5,
+    });
+
+    const first = await handler(
+      rpcRequest({
+        v: 2,
+        id: "lookup-timeout-send",
+        op: "t3.sendPrompt",
+        args: { threadId: "thread", text: "hello" },
+      })
+    );
+    expect(first.status).toBe(504);
+    expect(((await first.json()) as { error: { code: string } }).error.code).toBe("timeout");
+
+    finishLookup?.();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sendCount).toBe(0);
+  });
+
+  test("unexpected send failure after possible submission is consistently delivery_unknown", async () => {
+    let sendCount = 0;
+    const send: HelperHandlers["t3.sendPrompt"] = () =>
+      sendExecution(
+        async () => {
+          sendCount += 1;
+          throw new Error("runner rejected unexpectedly");
+        },
+        () => true
+      );
+    const handler = makeHandler({ send });
+    const body = {
+      v: 2,
+      id: "unexpected-rejection-send",
+      op: "t3.sendPrompt",
+      args: { threadId: "thread", text: "hello" },
+    };
+
+    for (const response of [await handler(rpcRequest(body)), await handler(rpcRequest(body))]) {
+      expect(response.status).toBe(502);
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
+        "delivery_unknown"
+      );
+    }
+    expect(sendCount).toBe(1);
+  });
+
+  test("a failed delivery_unknown outcome write keeps the claim and still returns delivery_unknown", async () => {
+    class FailingCompleteStore extends MemoryIdempotencyStore {
+      override completeClaim(
+        _id: string,
+        _argsDigest: string,
+        _outcome: StoredSendOutcome,
+        _now = Date.now()
+      ): void {
+        throw new Error("sqlite write failed");
+      }
+    }
+
+    let sendCount = 0;
+    const send: HelperHandlers["t3.sendPrompt"] = () =>
+      sendExecution(async () => {
+        sendCount += 1;
+        throw helperError(
+          "delivery_unknown",
+          "Delivery unknown — check the thread before resending"
+        );
+      });
+    const store = new FailingCompleteStore();
+    const handler = makeHandler({ send, store });
+    const body = {
+      v: 2,
+      id: "unrecorded-unknown-send",
+      op: "t3.sendPrompt",
+      args: { threadId: "thread", text: "hello" },
+    };
+
+    for (const response of [await handler(rpcRequest(body)), await handler(rpcRequest(body))]) {
+      expect(response.status).toBe(502);
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
+        "delivery_unknown"
+      );
+    }
     expect(sendCount).toBe(1);
   });
 

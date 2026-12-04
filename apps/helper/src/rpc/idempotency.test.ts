@@ -8,6 +8,18 @@ const digest = "a".repeat(64);
 const result = { threadId: "thread", delivered: true as const, messageId: "message" };
 
 describe("MemoryIdempotencyStore", () => {
+  test("retains completed send outcomes for 30 days by default", () => {
+    const store = new MemoryIdempotencyStore();
+    store.completeClaim("id", digest, { kind: "success", result }, 0);
+
+    expect(store.get("id", 10 * 60 * 1000 + 1)).toEqual({
+      argsDigest: digest,
+      outcome: { kind: "success", result },
+    });
+    expect(store.get("id", 30 * 24 * 60 * 60 * 1000 - 1)).not.toBeNull();
+    expect(store.get("id", 30 * 24 * 60 * 60 * 1000)).toBeNull();
+  });
+
   test("stores outcomes until the TTL and prunes expired entries", () => {
     const store = new MemoryIdempotencyStore(100);
     store.completeClaim("id", digest, { kind: "success", result }, 1000);

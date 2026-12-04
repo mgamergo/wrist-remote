@@ -85,7 +85,7 @@ describe("helper server integration", () => {
       }),
       "system.lockScreen": async () => ({ locked: true }),
       "t3.listThreads": async () => t3.listThreads(),
-      "t3.sendPrompt": (args) => t3.sendPrompt(args),
+      "t3.sendPrompt": (args, context) => t3.sendPrompt(args, context),
       "t3.getReply": async (args) => t3.getReply(args),
     };
 

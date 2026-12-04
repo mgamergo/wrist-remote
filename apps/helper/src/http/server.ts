@@ -145,6 +145,7 @@ type IdempotencyObservation = {
 type PendingSend = Promise<T3SendPromptResult> & {
   argsDigest: string;
   submissionMayHaveHappened(): boolean;
+  cancel(): void;
 };
 
 export function createHelperFetchHandler(
@@ -191,49 +192,70 @@ export function createHelperFetchHandler(
       }
 
       observation.outcome = "miss";
+      const abortController = new AbortController();
       const execution: SendPromptExecution = options.handlers["t3.sendPrompt"](parsedArgs.data, {
         requestId: request.id,
+        signal: abortController.signal,
       });
       const submissionMayHaveHappened = execution.submissionMayHaveHappened.bind(execution);
-
-      const tracked = (async (): Promise<T3SendPromptResult> => {
+      const recordDeliveryUnknown = (message: string): void => {
         try {
-          const result = await execution;
-          const existing = cachedSend(request.id);
-          if (existing) {
-            if (existing.argsDigest !== argsDigest) {
-              throw helperError("internal", "internal error");
-            }
-            return replayOutcome(existing.outcome);
-          }
           options.idempotencyStore.completeClaim(
             request.id,
             argsDigest,
-            { kind: "success", result },
+            {
+              kind: "error",
+              code: "delivery_unknown",
+              message,
+            },
             now()
           );
-          return result;
+        } catch {
+          // A failed outcome write must not clear the durable claim; replays then stay conservative.
+        }
+      };
+
+      const tracked = (async (): Promise<T3SendPromptResult> => {
+        let result: T3SendPromptResult;
+        try {
+          result = await execution;
         } catch (error) {
           const exposed = asHelperError(error);
-          if (exposed.code === "delivery_unknown") {
-            options.idempotencyStore.completeClaim(
-              request.id,
-              argsDigest,
-              {
-                kind: "error",
-                code: "delivery_unknown",
-                message: exposed.message,
-              },
-              now()
-            );
-          } else if (exposed.code === "t3_unavailable" || exposed.code === "not_found") {
+          if (exposed.code === "t3_unavailable" || exposed.code === "not_found") {
             options.idempotencyStore.clearClaim(request.id, argsDigest);
+            throw error;
           }
-          throw error;
+          if (exposed.code !== "delivery_unknown" && !submissionMayHaveHappened()) throw error;
+
+          const deliveryUnknown =
+            exposed.code === "delivery_unknown"
+              ? exposed
+              : helperError("delivery_unknown", DELIVERY_UNKNOWN_MESSAGE);
+          recordDeliveryUnknown(deliveryUnknown.message);
+          throw deliveryUnknown;
         }
+
+        const existing = cachedSend(request.id);
+        if (existing) {
+          if (existing.argsDigest !== argsDigest) {
+            throw helperError("internal", "internal error");
+          }
+          return replayOutcome(existing.outcome);
+        }
+        options.idempotencyStore.completeClaim(
+          request.id,
+          argsDigest,
+          { kind: "success", result },
+          now()
+        );
+        return result;
       })();
 
-      pending = Object.assign(tracked, { argsDigest, submissionMayHaveHappened });
+      pending = Object.assign(tracked, {
+        argsDigest,
+        submissionMayHaveHappened,
+        cancel: () => abortController.abort(),
+      });
       pendingSends.set(request.id, pending);
       pending.then(
         () => pendingSends.delete(request.id),
@@ -245,6 +267,9 @@ export function createHelperFetchHandler(
       return await withTimeout(pending, opTimeoutMs);
     } catch (error) {
       const exposed = asHelperError(error);
+      if (exposed.code === "timeout") {
+        pending.cancel();
+      }
       if (exposed.code === "timeout" && pending.submissionMayHaveHappened()) {
         const existing = cachedSend(request.id);
         if (existing) {
@@ -256,7 +281,11 @@ export function createHelperFetchHandler(
           code: "delivery_unknown",
           message: DELIVERY_UNKNOWN_MESSAGE,
         };
-        options.idempotencyStore.completeClaim(request.id, argsDigest, outcome, now());
+        try {
+          options.idempotencyStore.completeClaim(request.id, argsDigest, outcome, now());
+        } catch {
+          // Keep the durable claim when the outcome cannot be recorded.
+        }
         return replayOutcome(outcome);
       }
       throw error;

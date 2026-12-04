@@ -30,6 +30,7 @@ export function asHelperError(error: unknown): HelperError {
 
 export type RpcContext = {
   requestId: RequestId;
+  signal?: AbortSignal | undefined;
 };
 
 export type RpcHandler<Op extends OperationName> = (
