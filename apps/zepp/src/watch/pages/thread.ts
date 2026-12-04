@@ -315,7 +315,9 @@ function send(): void {
   rpc(page, "t3.getReply", { threadId })
     .then((out) => {
       if (!acceptsThreadResult(binding, draft)) return;
-      if (out.ok && baseline === undefined) baseline = out.result.reply?.text ?? null;
+      // The draft may have been replaced or cleared while the lookup was in flight.
+      if (draft.lifecycle !== "sending" || draft.requestId !== id) return;
+      if (out.ok) baseline = out.result.reply?.text ?? null;
       deliver();
     })
     .catch((error: unknown) => showFault("t3.getReply", error));
