@@ -1,0 +1,28 @@
+node_modules/
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# Zepp OS build artifacts
+*.zab
+.zepp/
+
+# Local secrets and machine-local configuration
+.env
+.env.*
+!.env.example
+*.token
+*.local.json
+.local.json
+.zpr/
+
+# Local helper state
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+
+# OS/editor noise
+.DS_Store
+*.log
