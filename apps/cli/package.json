@@ -1,0 +1,20 @@
+{
+  "name": "@zpr/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/main.ts"
+  },
+  "bin": {
+    "zpr": "./src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "bun build ./src/main.ts --compile --outfile ./dist/zpr --target bun"
+  },
+  "dependencies": {
+    "@zpr/client-core": "workspace:*",
+    "@zpr/contract": "workspace:*"
+  }
+}
