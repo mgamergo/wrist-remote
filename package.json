@@ -1,5 +1,5 @@
 {
-  "name": "zepp-pc-remote",
+  "name": "wrist-remote",
   "private": true,
   "type": "module",
   "workspaces": [

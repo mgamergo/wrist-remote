@@ -1,6 +1,6 @@
 # Architecture
 
-Zepp PC Remote is a small layered system, not a cloud app:
+Wrist Remote is a small layered system, not a cloud app:
 
 ```mermaid
 flowchart LR

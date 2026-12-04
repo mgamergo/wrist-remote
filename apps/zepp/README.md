@@ -1,6 +1,6 @@
 # @zpr/zepp
 
-Zepp OS watch app, phone Side Service, and Settings App for Zepp PC Remote. The watch talks to the Side Service over ZML/BLE; only the Side Service talks to the helper over HTTPS.
+Zepp OS watch app, phone Side Service, and Settings App for Wrist Remote. The watch talks to the Side Service over ZML/BLE; only the Side Service talks to the helper over HTTPS.
 
 ## Commands
 
