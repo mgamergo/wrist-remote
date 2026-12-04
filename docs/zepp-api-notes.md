@@ -44,6 +44,22 @@ Current implementation hides ZML behind `createZmlTransport`: watch pages send `
 - Voice availability varies by region and device model; built-in text keyboard languages are limited. Source: <https://docs.zepp.com/docs/guides/keyboard/intro/>
 - **Verified on an Amazfit Active 2 (round), 2026-12-04:** `createKeyboard({ inputType: inputType.VOICE })` opens dictation. Called from an app page, `keyboard.checkVoiceInputAvailable()` returned `false` and `keyboard.isEnabled()`/`isSelected()` returned `false` even though dictation worked, so these describe custom keyboard widgets and the app must not gate on them. The app falls back to `CHAR` only when `createKeyboard` throws.
 
+## Animation, 60 Hz and widgets
+
+Researched on 2026-12-04 from docs.zepp.com (`ui/widgetAnimations`, `IMG_ANIM`, `ARC`, `IMG`, `addEventListener`, `sensor/Vibrator`).
+
+- **Native widget animation (API_LEVEL 2.0):** `widget.setProperty(prop.ANIM, { anim_steps, anim_fps, anim_repeat, anim_auto_start, anim_auto_destroy, anim_complete_func })` returns an animation id. Each step animates `prop.X`, `prop.Y`, `prop.W`, `prop.H` or `prop.ALPHA` with `anim_from`, `anim_to`, `anim_rate` (`linear`, `easein`, `easeout`, `easeinout`, `bounce`), `anim_duration` and `anim_offset`. `anim_repeat` is `-1` for infinite and `0` for once. `anim_fps` defaults to 25 and has no documented maximum; the app asks for 60. Stop with `setProperty(prop.ANIM_STATUS, { anim_id, anim_status: anim_status.STOP })`. `@zeppos/device-types` 4.0.0 omits `prop.ANIM`, `prop.ANIM_STATUS`, `prop.ALPHA` and `anim_status`, so `src/watch/ui/motion.ts` reads them defensively and falls back to the JS ticker if they are missing.
+- **What it cannot animate:** angles, radius and colour. Spinning ARC rings, the status ring sweep and the hold-to-lock ring therefore use a single shared `setInterval` at 16 ms (`ticker` in `ui/motion.ts`). It runs only while a spinner or sweep is active and pages clear it in `onDestroy`.
+- **Choice and tradeoffs:**
+  - Glow breathing, the error shake and the delivered check use the firmware path. The firmware interpolates every frame without waking QuickJS.
+  - Ring rotation uses JS because the alternative, `IMG_ANIM` frame sequences, would need about 36–72 pre-rendered frames per ring loop. Zeus converts each PNG to a raw device bitmap of roughly 1 byte per pixel, which would add hundreds of KB.
+  - JS-driven arcs cost CPU only during Sending and Thinking.
+- **ARC:** `x`, `y`, `w`, `h`, `radius`, `start_angle`, `end_angle`, `line_width`, `color`. 0° is 3 o'clock. Angles are wrapped into `[0, 360)`; an arc whose start is larger than its end is expected to cross 3 o'clock (`lib/motion-math.ts`). **Unverified on hardware:** the exact wrap behaviour.
+- **Events:** `widget.addEventListener(event.CLICK_DOWN | CLICK_UP | MOVE_OUT, cb)`. Hold-to-lock uses press and release on an `IMG`.
+- **Vibrator:** `new Vibrator()`, `setMode({ mode: VIBRATOR_SCENE_SHORT_STRONG })`, `start()`. No `app.json` permission is documented.
+- **Page lifecycle:** pages only get `onInit`, `build` and `onDestroy`; there is no screen-off callback for pages. The reply watcher therefore stops after 10 minutes, after 4 consecutive errors, or when the page is destroyed.
+- **Assets:** `scripts/generate-assets.ts` renders the orb, glow, icons and buttons as PNGs at device resolution (round 466 px, square 390 px). It uses its own PNG encoder and needs no image dependency. Re-run it with `bun run --filter @zpr/zepp assets` after changing `lib/palette.ts` or `lib/asset-catalog.ts`.
+
 ## Side Service background behavior
 
 - Side Services have no UI and use `AppSideService({ onInit, onRun, onDestroy })`. Sources: <https://docs.zepp.com/docs/guides/framework/side-service/intro/>, <https://docs.zepp.com/docs/guides/framework/side-service/register/>

@@ -24,10 +24,11 @@ flowchart LR
 
 ## Features
 
-- PC status: hostname, uptime, load, memory, optional battery, time.
-- Screen lock behind an explicit watch confirmation page.
-- T3 thread list (newest first, capped at 20), prompt sending, and latest assistant reply.
-- Watch input by voice dictation, character keyboard, or canned prompts.
+- Voice-first watch UI with an animated orb that shows sending, delivery, thinking and reply states ([design](docs/design/watch-redesign.html)).
+- PC status as activity-style rings: battery, memory and load, plus hostname and uptime.
+- Hold-to-lock screen lock: a ring fills over 1.5 s and releasing early cancels.
+- T3 thread list (newest first, capped at 20), prompt sending, and latest assistant reply. After delivery the watch follows the thread and buzzes when the reply arrives.
+- Watch input by voice dictation, character keyboard, or quick prompts.
 - Protocol v2 with strict schemas, stable request ids, durable idempotent prompt delivery, and redacted JSON logs.
 - `zpr` reference CLI for every operation.
 

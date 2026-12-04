@@ -39,9 +39,9 @@ Then simulate being away:
 
 ### 2. Lock screen — `system.lockScreen`
 
-- **2a:** Watch: Lock screen → **Cancel**. Pass = returns without locking; the PC session is not locked.
-- **2b:** Watch: Lock screen → **Confirm lock**. Pass = watch shows “Screen locked” and the PC graphical session is actually locked when checked later or observed remotely.
-- Record whether confirmation was required and the final lock state.
+- **2a:** Watch: Lock → press the lock button and release before the ring completes. Pass = the ring resets and the PC session is not locked.
+- **2b:** Watch: Lock → hold the lock button until the ring completes (1.5 s). Pass = the watch buzzes and shows “Locked”, and the PC graphical session is actually locked when checked later or observed remotely.
+- Record whether the early release cancelled the lock, and the final lock state.
 
 ### 3. Prompt delivery acknowledgement — `t3.sendPrompt`
 
@@ -101,8 +101,9 @@ Logs must not contain the token, prompt text, or reply text. **Fail:** two T3 co
 
 ### 4. Reply — `t3.getReply`
 
-- Arrange for the thread to produce a reply (for example, ask for a concise status summary). Wait for it.
-- Watch: tap **↻ Reply**.
+- Arrange for the thread to produce a reply (for example, ask for a concise status summary).
+- **Automatic:** after the delivery in step 3, leave the thread page open. Pass = the orb shows Thinking, then the watch buzzes and opens the reply when T3 finishes.
+- **Manual:** Watch: `⋯` → **Read reply**.
 - **Pass:** displayed state and latest assistant reply text (truncated to the contract limit if necessary) match T3. If there is no assistant reply yet, the watch shows the empty/no-reply state rather than an error.
 - Record shown text versus actual reply.
 
