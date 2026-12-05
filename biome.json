@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!docs/design"]
+    "includes": ["**", "!**/dist", "!**/node_modules", "!docs/design", "!docs/protocol.schema.json"]
   },
   "formatter": {
     "enabled": true,

@@ -144,3 +144,14 @@ export async function runBunCommand(
 }
 
 export const defaultCommandRunner: CommandRunner = runBunCommand;
+
+/** True when a command did not run to a clean zero exit. */
+export function commandFailed(result: CommandResult): boolean {
+  return (
+    result.spawnError !== null ||
+    result.stdinError !== null ||
+    result.timedOut ||
+    result.signal !== null ||
+    result.exitCode !== 0
+  );
+}

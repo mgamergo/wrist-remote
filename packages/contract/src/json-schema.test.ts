@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createJsonSchemaDocument } from "./json-schema";
+import { createJsonSchemaDocument, renderJsonSchemaDocument } from "./json-schema";
 import { OPERATION_NAMES } from "./registry";
 
 type SchemaDocument = {
@@ -9,6 +9,13 @@ type SchemaDocument = {
 };
 
 describe("JSON Schema emitter", () => {
+  test("matches the committed docs/protocol.schema.json (run `bun run schema`)", async () => {
+    const committed = await Bun.file(
+      new URL("../../../docs/protocol.schema.json", import.meta.url)
+    ).text();
+    expect(committed).toBe(renderJsonSchemaDocument());
+  });
+
   test("emits a document for every operation", () => {
     const document = JSON.parse(JSON.stringify(createJsonSchemaDocument())) as SchemaDocument;
 

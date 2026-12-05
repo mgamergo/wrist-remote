@@ -1,0 +1,398 @@
+{
+  "protocolVersion": 2,
+  "requestEnvelope": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "v": {
+        "type": "number",
+        "const": 2
+      },
+      "id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      },
+      "op": {
+        "type": "string",
+        "minLength": 1
+      },
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": {}
+      }
+    },
+    "required": [
+      "v",
+      "id",
+      "op",
+      "args"
+    ],
+    "additionalProperties": false
+  },
+  "successEnvelope": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "v": {
+        "type": "number",
+        "const": 2
+      },
+      "id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      },
+      "ok": {
+        "type": "boolean",
+        "const": true
+      },
+      "result": {}
+    },
+    "required": [
+      "v",
+      "id",
+      "ok",
+      "result"
+    ],
+    "additionalProperties": false
+  },
+  "errorEnvelope": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "v": {
+        "type": "number",
+        "const": 2
+      },
+      "id": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "ok": {
+        "type": "boolean",
+        "const": false
+      },
+      "error": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "unauthorized",
+              "bad_request",
+              "invalid_args",
+              "unknown_op",
+              "too_large",
+              "not_found",
+              "action_failed",
+              "t3_unavailable",
+              "delivery_unknown",
+              "timeout",
+              "network",
+              "not_configured",
+              "internal"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "v",
+      "id",
+      "ok",
+      "error"
+    ],
+    "additionalProperties": false
+  },
+  "operations": {
+    "system.status": {
+      "args": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "hostname": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uptimeSec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "loadAvg": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ],
+            "items": false,
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "memory": {
+            "type": "object",
+            "properties": {
+              "totalMB": {
+                "type": "number",
+                "minimum": 0
+              },
+              "availableMB": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "totalMB",
+              "availableMB"
+            ],
+            "additionalProperties": false
+          },
+          "battery": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "percent": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "charging": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "percent",
+                  "charging"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "time": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "hostname",
+          "uptimeSec",
+          "loadAvg",
+          "memory",
+          "battery",
+          "time"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "system.lockScreen": {
+      "args": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "locked": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "locked"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "t3.listThreads": {
+      "args": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "threads": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "status": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "updatedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "status",
+                "updatedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "threads"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "t3.sendPrompt": {
+      "args": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "threadId",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "delivered": {
+            "type": "boolean",
+            "const": true
+          },
+          "messageId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "threadId",
+          "delivered",
+          "messageId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "t3.getReply": {
+      "args": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "threadId"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 1500
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "threadId",
+          "state",
+          "reply"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

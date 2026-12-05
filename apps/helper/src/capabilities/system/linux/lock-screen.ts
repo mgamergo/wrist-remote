@@ -1,16 +1,6 @@
-import { SESSION_ID_PATTERN } from "../../config";
-import type { CommandResult, CommandRunner } from "../../platform/process";
-import { helperError } from "../../rpc/dispatcher";
-
-function commandFailed(result: CommandResult): boolean {
-  return (
-    result.spawnError !== null ||
-    result.stdinError !== null ||
-    result.timedOut ||
-    result.signal !== null ||
-    result.exitCode !== 0
-  );
-}
+import { SESSION_ID_PATTERN } from "../../../config";
+import { type CommandRunner, commandFailed } from "../../../platform/process";
+import { helperError } from "../../../rpc/errors";
 
 function parseSessionIds(stdout: string, uid: number): string[] {
   const ids: string[] = [];

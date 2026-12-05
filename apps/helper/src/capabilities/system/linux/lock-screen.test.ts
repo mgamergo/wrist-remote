@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { CommandResult } from "../../platform/process";
+import type { CommandResult } from "../../../platform/process";
 import { createLockScreenCapability, resolveGraphicalSession } from "./lock-screen";
 
 function commandResult(overrides: Partial<CommandResult> = {}): CommandResult {

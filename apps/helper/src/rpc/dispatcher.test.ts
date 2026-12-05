@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RpcRequestEnvelope } from "@zpr/contract";
-import {
-  createRpcDispatcher,
-  HelperError,
-  type RpcHandlers,
-  type SendPromptExecution,
-} from "./dispatcher";
+import { createRpcDispatcher, type RpcHandlers, type SendPromptExecution } from "./dispatcher";
+import { HelperError } from "./errors";
 
 function sendExecution(): SendPromptExecution {
   return Object.assign(

@@ -1,11 +1,4 @@
-import crypto from "node:crypto";
-import type {
-  ErrorCode,
-  RequestId,
-  RpcRequestEnvelope,
-  T3SendPromptArgs,
-  T3SendPromptResult,
-} from "@zpr/contract";
+import type { ErrorCode, RequestId } from "@zpr/contract";
 import {
   ERROR_HTTP_STATUS,
   OPERATIONS,
@@ -14,18 +7,14 @@ import {
   rpcRequestEnvelopeSchema,
 } from "@zpr/contract";
 import type { JsonLogger } from "../platform/logger";
-import {
-  asHelperError,
-  createRpcDispatcher,
-  type HelperHandlers,
-  helperError,
-  type SendPromptExecution,
-} from "../rpc/dispatcher";
-import type { IdempotencyStore, StoredSendOutcome, StoredSendRecord } from "../rpc/idempotency";
+import { createRpcDispatcher, type HelperHandlers } from "../rpc/dispatcher";
+import { asHelperError, helperError } from "../rpc/errors";
+import type { IdempotencyStore } from "../rpc/idempotency";
+import { createIdempotentSender, type IdempotencyObservation } from "../rpc/idempotent-send";
+import { withTimeout } from "../rpc/timeout";
 import { authorizeRequest } from "./auth";
 
 const OPERATION_TIMEOUT_MS = 12_000;
-const DELIVERY_UNKNOWN_MESSAGE = "Delivery unknown — check the thread before resending";
 
 export type HelperHttpOptions = {
   token: string;
@@ -96,34 +85,6 @@ async function readBody(request: Request, maxBytes: number): Promise<string> {
   return new TextDecoder().decode(bytes);
 }
 
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((_resolve, reject) => {
-        timer = setTimeout(() => reject(helperError("timeout", "operation timed out")), ms);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-function replayOutcome(outcome: StoredSendOutcome): Promise<T3SendPromptResult> {
-  if (outcome.kind === "success") return Promise.resolve(outcome.result);
-  return Promise.reject(helperError(outcome.code, outcome.message));
-}
-
-function sendArgsDigest(args: T3SendPromptArgs): string {
-  const canonical = JSON.stringify({ threadId: args.threadId, text: args.text });
-  return crypto.createHash("sha256").update(canonical, "utf8").digest("hex");
-}
-
-function mismatchedRequestIdError(): never {
-  throw helperError("invalid_args", "request id was already used with different arguments");
-}
-
 function captureLogFields(parsed: unknown): { id?: string | undefined; op?: string | undefined } {
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
   const record = parsed as Record<string, unknown>;
@@ -138,159 +99,18 @@ function captureLogFields(parsed: unknown): { id?: string | undefined; op?: stri
   };
 }
 
-type IdempotencyObservation = {
-  outcome?: "miss" | "cached" | "inflight" | undefined;
-};
-
-type PendingSend = Promise<T3SendPromptResult> & {
-  argsDigest: string;
-  submissionMayHaveHappened(): boolean;
-  cancel(): void;
-};
-
 export function createHelperFetchHandler(
   options: HelperHttpOptions
 ): (request: Request) => Promise<Response> {
   const now = options.now ?? (() => Date.now());
   const opTimeoutMs = options.opTimeoutMs ?? OPERATION_TIMEOUT_MS;
   const dispatch = createRpcDispatcher(options.handlers);
-  const pendingSends = new Map<string, PendingSend>();
-
-  function cachedSend(id: string): StoredSendRecord | null {
-    return options.idempotencyStore.get(id);
-  }
-
-  async function sendWithIdempotency(
-    request: RpcRequestEnvelope,
-    observation: IdempotencyObservation
-  ): Promise<T3SendPromptResult> {
-    const parsedArgs = OPERATIONS["t3.sendPrompt"].argsSchema.safeParse(request.args);
-    if (!parsedArgs.success) throw helperError("invalid_args", "invalid operation arguments");
-    const argsDigest = sendArgsDigest(parsedArgs.data);
-
-    const cached = cachedSend(request.id);
-    if (cached) {
-      observation.outcome = "cached";
-      if (cached.argsDigest !== argsDigest) mismatchedRequestIdError();
-      return replayOutcome(cached.outcome);
-    }
-
-    let pending = pendingSends.get(request.id);
-    if (pending) {
-      if (pending.argsDigest !== argsDigest) mismatchedRequestIdError();
-      observation.outcome = "inflight";
-    } else {
-      const claim = options.idempotencyStore.claim(request.id, argsDigest, now());
-      if (claim.status === "existing") {
-        if (claim.claim.argsDigest !== argsDigest) mismatchedRequestIdError();
-        observation.outcome = "cached";
-        return replayOutcome({
-          kind: "error",
-          code: "delivery_unknown",
-          message: DELIVERY_UNKNOWN_MESSAGE,
-        });
-      }
-
-      observation.outcome = "miss";
-      const abortController = new AbortController();
-      const execution: SendPromptExecution = options.handlers["t3.sendPrompt"](parsedArgs.data, {
-        requestId: request.id,
-        signal: abortController.signal,
-      });
-      const submissionMayHaveHappened = execution.submissionMayHaveHappened.bind(execution);
-      const recordDeliveryUnknown = (message: string): void => {
-        try {
-          options.idempotencyStore.completeClaim(
-            request.id,
-            argsDigest,
-            {
-              kind: "error",
-              code: "delivery_unknown",
-              message,
-            },
-            now()
-          );
-        } catch {
-          // A failed outcome write must not clear the durable claim; replays then stay conservative.
-        }
-      };
-
-      const tracked = (async (): Promise<T3SendPromptResult> => {
-        let result: T3SendPromptResult;
-        try {
-          result = await execution;
-        } catch (error) {
-          const exposed = asHelperError(error);
-          if (exposed.code === "t3_unavailable" || exposed.code === "not_found") {
-            options.idempotencyStore.clearClaim(request.id, argsDigest);
-            throw error;
-          }
-          if (exposed.code !== "delivery_unknown" && !submissionMayHaveHappened()) throw error;
-
-          const deliveryUnknown =
-            exposed.code === "delivery_unknown"
-              ? exposed
-              : helperError("delivery_unknown", DELIVERY_UNKNOWN_MESSAGE);
-          recordDeliveryUnknown(deliveryUnknown.message);
-          throw deliveryUnknown;
-        }
-
-        const existing = cachedSend(request.id);
-        if (existing) {
-          if (existing.argsDigest !== argsDigest) {
-            throw helperError("internal", "internal error");
-          }
-          return replayOutcome(existing.outcome);
-        }
-        options.idempotencyStore.completeClaim(
-          request.id,
-          argsDigest,
-          { kind: "success", result },
-          now()
-        );
-        return result;
-      })();
-
-      pending = Object.assign(tracked, {
-        argsDigest,
-        submissionMayHaveHappened,
-        cancel: () => abortController.abort(),
-      });
-      pendingSends.set(request.id, pending);
-      pending.then(
-        () => pendingSends.delete(request.id),
-        () => pendingSends.delete(request.id)
-      );
-    }
-
-    try {
-      return await withTimeout(pending, opTimeoutMs);
-    } catch (error) {
-      const exposed = asHelperError(error);
-      if (exposed.code === "timeout") {
-        pending.cancel();
-      }
-      if (exposed.code === "timeout" && pending.submissionMayHaveHappened()) {
-        const existing = cachedSend(request.id);
-        if (existing) {
-          if (existing.argsDigest !== argsDigest) mismatchedRequestIdError();
-          return replayOutcome(existing.outcome);
-        }
-        const outcome: StoredSendOutcome = {
-          kind: "error",
-          code: "delivery_unknown",
-          message: DELIVERY_UNKNOWN_MESSAGE,
-        };
-        try {
-          options.idempotencyStore.completeClaim(request.id, argsDigest, outcome, now());
-        } catch {
-          // Keep the durable claim when the outcome cannot be recorded.
-        }
-        return replayOutcome(outcome);
-      }
-      throw error;
-    }
-  }
+  const sendWithIdempotency = createIdempotentSender({
+    send: options.handlers["t3.sendPrompt"],
+    store: options.idempotencyStore,
+    now,
+    opTimeoutMs,
+  });
 
   async function handleRpc(request: Request): Promise<Response> {
     let response: Response;

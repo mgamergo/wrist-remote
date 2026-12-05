@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { CommandResult } from "../../platform/process";
 import threadList from "./__fixtures__/t3-thread-list.json";
 import threadShow from "./__fixtures__/t3-thread-show.json";
-import { createT3Capability } from "./t3-cli";
+import { createT3CliCapability } from "./cli";
 
 function commandResult(overrides: Partial<CommandResult> = {}): CommandResult {
   return {
@@ -36,7 +36,7 @@ function listOutput(value: unknown = threadList): string {
 
 function t3(script: (argv: readonly string[]) => CommandResult, allowlist?: string[]) {
   const fake = fakeRunner(script);
-  const capability = createT3Capability({
+  const capability = createT3CliCapability({
     runner: fake.runner,
     t3Bin: "/fake/t3",
     project: "/project",

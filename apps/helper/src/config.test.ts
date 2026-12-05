@@ -74,6 +74,8 @@ describe("loadConfig", () => {
       { t3Project: "project", port: 0 },
       { t3Project: "project", lockSessionId: "-bad" },
       { t3Project: "project", t3ThreadAllowlist: ["ok", ""] },
+      { t3Project: "" },
+      { t3ThreadAllowlist: ["thread-1"] },
     ]) {
       const configPath = writeConfig(dir, value);
       expect(() => loadConfig({ argv: ["--config", configPath], env: {} })).toThrow(
@@ -85,6 +87,13 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ argv: ["--config", remotePath], env: {} })).toThrow(
       "listenHost must be loopback"
     );
+  });
+
+  test("treats t3Project as optional so the T3 integration can be turned off", () => {
+    const configPath = writeConfig(tempDir(), {});
+    const config = loadConfig({ argv: ["--config", configPath], env: {} });
+    expect(config.t3Project).toBeUndefined();
+    expect("t3Project" in config).toBe(false);
   });
 
   test("expands home paths and accepts optional overrides", () => {
