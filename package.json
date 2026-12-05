@@ -13,7 +13,7 @@
     "test": "bun test",
     "build": "bun run --filter '*' build",
     "check": "bun run lint && bun run typecheck && bun run test",
-    "schema": "bun packages/contract/src/json-schema.ts"
+    "schema": "bun packages/contract/src/json-schema.ts > docs/protocol.schema.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

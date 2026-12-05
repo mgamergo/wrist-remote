@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHttpTransport, RpcClient } from "@zpr/client-core";
-import { createT3Capability } from "../capabilities/t3/t3-cli";
+import { createT3CliCapability } from "../capabilities/t3/cli";
 import type { CommandResult } from "../platform/process";
 import type { HelperHandlers } from "../rpc/dispatcher";
 import { MemoryIdempotencyStore } from "../rpc/idempotency";
@@ -73,7 +73,7 @@ describe("helper server integration", () => {
       return commandResult({ exitCode: 1, stderr: "unexpected command" });
     };
 
-    const t3 = createT3Capability({ runner, t3Bin: "/fake/t3", project: "/project" });
+    const t3 = createT3CliCapability({ runner, t3Bin: "/fake/t3", project: "/project" });
     const handlers: HelperHandlers = {
       "system.status": async () => ({
         hostname: "integration-host",

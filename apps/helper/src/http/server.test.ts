@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import crypto from "node:crypto";
 import type { T3SendPromptResult } from "@zpr/contract";
-import { createT3Capability } from "../capabilities/t3/t3-cli";
+import { createT3CliCapability } from "../capabilities/t3/cli";
 import type { CommandResult } from "../platform/process";
-import { type HelperHandlers, helperError, type SendPromptExecution } from "../rpc/dispatcher";
+import type { HelperHandlers, SendPromptExecution } from "../rpc/dispatcher";
+import { helperError } from "../rpc/errors";
 import { MemoryIdempotencyStore, type StoredSendOutcome } from "../rpc/idempotency";
 import { createHelperFetchHandler } from "./server";
 
@@ -258,7 +259,7 @@ describe("helper HTTP server", () => {
       }
       return { ...commandResult(""), exitCode: 1 };
     };
-    const t3 = createT3Capability({ runner, t3Bin: "/fake/t3", project: "/project" });
+    const t3 = createT3CliCapability({ runner, t3Bin: "/fake/t3", project: "/project" });
     const rpcHandlers: HelperHandlers = {
       ...handlers(),
       "t3.sendPrompt": (args, context) => t3.sendPrompt(args, context),

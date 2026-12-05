@@ -1,6 +1,5 @@
 import type {
   ArgsOf,
-  ErrorCode,
   OperationName,
   RequestId,
   ResultOf,
@@ -8,25 +7,7 @@ import type {
   T3SendPromptResult,
 } from "@zpr/contract";
 import { OPERATION_NAMES, OPERATIONS } from "@zpr/contract";
-
-export class HelperError extends Error {
-  readonly code: ErrorCode;
-
-  constructor(code: ErrorCode, message: string) {
-    super(message);
-    this.name = "HelperError";
-    this.code = code;
-  }
-}
-
-export function helperError(code: ErrorCode, message: string): HelperError {
-  return new HelperError(code, message);
-}
-
-export function asHelperError(error: unknown): HelperError {
-  if (error instanceof HelperError) return error;
-  return helperError("internal", "internal error");
-}
+import { helperError } from "./errors";
 
 export type RpcContext = {
   requestId: RequestId;
@@ -42,6 +23,11 @@ export type RpcHandlers = {
   [Op in OperationName]: RpcHandler<Op>;
 };
 
+/**
+ * A send that also reports whether the prompt may already have reached the backend.
+ * The idempotency layer uses this to decide between clearing a claim and recording
+ * `delivery_unknown` when the send fails or times out.
+ */
 export type SendPromptExecution = Promise<T3SendPromptResult> & {
   submissionMayHaveHappened(): boolean;
 };
@@ -56,29 +42,24 @@ export function isOperationName(op: string): op is OperationName {
   return operationNames.has(op);
 }
 
+export function parseArgs<Op extends OperationName>(op: Op, args: unknown): ArgsOf<Op> {
+  const parsed = OPERATIONS[op].argsSchema.safeParse(args);
+  if (!parsed.success) throw helperError("invalid_args", "invalid operation arguments");
+  return parsed.data as ArgsOf<Op>;
+}
+
 export function createRpcDispatcher(handlers: RpcHandlers) {
+  async function dispatchTyped<Op extends OperationName>(
+    op: Op,
+    request: RpcRequestEnvelope
+  ): Promise<ResultOf<Op>> {
+    return handlers[op](parseArgs(op, request.args), { requestId: request.id });
+  }
+
   return async function dispatch(request: RpcRequestEnvelope): Promise<ResultOf<OperationName>> {
     if (!isOperationName(request.op)) {
       throw helperError("unknown_op", "unknown operation");
     }
-
-    async function dispatchTyped<Op extends OperationName>(op: Op): Promise<ResultOf<Op>> {
-      const parsedArgs = OPERATIONS[op].argsSchema.safeParse(request.args);
-      if (!parsedArgs.success) throw helperError("invalid_args", "invalid operation arguments");
-      return handlers[op](parsedArgs.data as ArgsOf<Op>, { requestId: request.id });
-    }
-
-    switch (request.op) {
-      case "system.status":
-        return dispatchTyped("system.status");
-      case "system.lockScreen":
-        return dispatchTyped("system.lockScreen");
-      case "t3.listThreads":
-        return dispatchTyped("t3.listThreads");
-      case "t3.sendPrompt":
-        return dispatchTyped("t3.sendPrompt");
-      case "t3.getReply":
-        return dispatchTyped("t3.getReply");
-    }
+    return dispatchTyped(request.op, request);
   };
 }

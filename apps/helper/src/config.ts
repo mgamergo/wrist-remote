@@ -1,9 +1,12 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as z from "zod/mini";
 
+export const MIN_TOKEN_LENGTH = 32;
+export const DEFAULT_PORT = 8787;
 export const SESSION_ID_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
 
 const optionalNonEmptyString = z.optional(z.string().check(z.minLength(1)));
@@ -13,7 +16,7 @@ const configFileSchema = z.strictObject({
   tokenFile: optionalNonEmptyString,
   stateFile: optionalNonEmptyString,
   t3Bin: optionalNonEmptyString,
-  t3Project: z.string().check(z.minLength(1)),
+  t3Project: optionalNonEmptyString,
   t3ThreadAllowlist: z.optional(z.array(z.string().check(z.minLength(1)))),
   lockSessionId: z.optional(z.string().check(z.regex(SESSION_ID_PATTERN))),
   maxBodyBytes: z.optional(z.number().check(z.int(), z.gte(1), z.lte(1_048_576))),
@@ -25,7 +28,8 @@ export type HelperConfig = {
   tokenFile: string;
   stateFile: string;
   t3Bin: string;
-  t3Project: string;
+  /** Unset disables the T3 integration; `system.*` operations keep working. */
+  t3Project?: string | undefined;
   t3ThreadAllowlist?: string[] | undefined;
   lockSessionId?: string | undefined;
   maxBodyBytes: number;
@@ -122,6 +126,9 @@ export function loadConfig({
     throw new Error(`invalid config: ${formatIssues(parsed.error)}`);
   }
   const raw = parsed.data;
+  if (raw.t3Project === undefined && raw.t3ThreadAllowlist !== undefined) {
+    throw new Error("invalid config: t3ThreadAllowlist requires t3Project");
+  }
   const listenHost = raw.listenHost ?? "127.0.0.1";
   if (!isLoopbackHost(listenHost)) {
     throw new Error("listenHost must be loopback");
@@ -129,11 +136,11 @@ export function loadConfig({
 
   return {
     listenHost,
-    port: raw.port ?? 8787,
+    port: raw.port ?? DEFAULT_PORT,
     tokenFile: expandHome(raw.tokenFile ?? path.join(configDir, "token"), homedir),
     stateFile: expandHome(raw.stateFile ?? path.join(stateDir, "idempotency.sqlite"), homedir),
     t3Bin: raw.t3Bin ?? "t3",
-    t3Project: raw.t3Project,
+    ...(raw.t3Project !== undefined ? { t3Project: raw.t3Project } : {}),
     ...(raw.t3ThreadAllowlist !== undefined
       ? { t3ThreadAllowlist: [...raw.t3ThreadAllowlist] }
       : {}),
@@ -154,7 +161,9 @@ export function loadToken(config: HelperConfig, env: Environment = process.env):
     }
     token = fs.readFileSync(config.tokenFile, "utf8").trim();
   }
-  if (token.length < 32) throw new Error("token must be at least 32 characters");
+  if (token.length < MIN_TOKEN_LENGTH) {
+    throw new Error(`token must be at least ${MIN_TOKEN_LENGTH} characters`);
+  }
   return token;
 }
 
@@ -164,4 +173,14 @@ export function tokenFileMode(pathname: string): number | null {
   } catch {
     return null;
   }
+}
+
+export function generateToken(targetPath: string): string {
+  if (!targetPath) throw new Error("token generate requires a path");
+  const expanded = expandHome(targetPath);
+  const token = crypto.randomBytes(32).toString("base64url");
+  fs.mkdirSync(path.dirname(expanded), { recursive: true });
+  fs.writeFileSync(expanded, `${token}\n`, { mode: 0o600 });
+  fs.chmodSync(expanded, 0o600);
+  return token;
 }

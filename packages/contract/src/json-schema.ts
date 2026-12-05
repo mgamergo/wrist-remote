@@ -1,5 +1,6 @@
 import * as z from "zod/mini";
 import {
+  PROTOCOL_VERSION,
   rpcErrorEnvelopeSchema,
   rpcRequestEnvelopeSchema,
   rpcSuccessEnvelopeSchema,
@@ -18,7 +19,7 @@ export function createJsonSchemaDocument() {
   }
 
   return {
-    protocolVersion: 2,
+    protocolVersion: PROTOCOL_VERSION,
     requestEnvelope: z.toJSONSchema(rpcRequestEnvelopeSchema),
     successEnvelope: z.toJSONSchema(rpcSuccessEnvelopeSchema),
     errorEnvelope: z.toJSONSchema(rpcErrorEnvelopeSchema),
@@ -26,6 +27,11 @@ export function createJsonSchemaDocument() {
   };
 }
 
+/** Exact text of the committed `docs/protocol.schema.json`, for clients not written in TypeScript. */
+export function renderJsonSchemaDocument(): string {
+  return `${JSON.stringify(createJsonSchemaDocument(), null, 2)}\n`;
+}
+
 if (import.meta.main) {
-  console.log(JSON.stringify(createJsonSchemaDocument(), null, 2));
+  process.stdout.write(renderJsonSchemaDocument());
 }

@@ -1,13 +1,8 @@
 import { truncate } from "@zpr/client-core";
-import type {
-  T3GetReplyResult,
-  T3ListThreadsResult,
-  T3SendPromptArgs,
-  T3SendPromptResult,
-  T3ThreadSummary,
-} from "@zpr/contract";
-import type { CommandResult, CommandRunner } from "../../platform/process";
-import { helperError, type RpcContext, type SendPromptExecution } from "../../rpc/dispatcher";
+import type { T3SendPromptResult, T3ThreadSummary } from "@zpr/contract";
+import { type CommandResult, type CommandRunner, commandFailed } from "../../platform/process";
+import { helperError } from "../../rpc/errors";
+import type { T3Capability } from ".";
 import {
   type T3CliMessage,
   t3CliSendReceiptSchema,
@@ -17,22 +12,12 @@ import {
 
 const SPAWN_FAILURE_CODES = new Set(["ENOENT", "EACCES"]);
 const CLI_TIMEOUT_MS = 10_000;
-
-export type T3Capability = {
-  listThreads(): Promise<T3ListThreadsResult>;
-  sendPrompt(args: T3SendPromptArgs, context?: RpcContext): SendPromptExecution;
-  getReply(args: { threadId: string }): Promise<T3GetReplyResult>;
-};
-
-function commandFailed(result: CommandResult): boolean {
-  return (
-    result.spawnError !== null ||
-    result.stdinError !== null ||
-    result.timedOut ||
-    result.signal !== null ||
-    result.exitCode !== 0
-  );
-}
+const DOCTOR_TIMEOUT_MS = 5000;
+const MAX_THREADS = 20;
+const MAX_TITLE_CHARS = 60;
+const MAX_REPLY_CHARS = 1500;
+const REPLY_HISTORY_MESSAGES = "20";
+const DELIVERY_UNKNOWN_MESSAGE = "Delivery unknown — check the thread before resending";
 
 function parseJson(stdout: string): unknown {
   try {
@@ -58,7 +43,8 @@ function latestAssistantMessage(messages: T3CliMessage[]): T3CliMessage | null {
   return null;
 }
 
-export function createT3Capability({
+/** Drives T3 through its CLI with fixed argv; prompt text goes over stdin only. */
+export function createT3CliCapability({
   runner,
   t3Bin,
   project,
@@ -87,7 +73,7 @@ export function createT3Capability({
         const id = thread.threadId ?? thread.id ?? "";
         return {
           id,
-          title: truncate(thread.title ?? "", 60),
+          title: truncate(thread.title ?? "", MAX_TITLE_CHARS),
           status: thread.status ?? "unknown",
           updatedAt: normalizeUpdatedAt(thread.updatedAt),
         };
@@ -107,7 +93,7 @@ export function createT3Capability({
 
   return {
     async listThreads() {
-      return { threads: (await listRaw()).slice(0, 20) };
+      return { threads: (await listRaw()).slice(0, MAX_THREADS) };
     },
 
     sendPrompt(args, context) {
@@ -125,18 +111,12 @@ export function createT3Capability({
           SPAWN_FAILURE_CODES.has(result.spawnError.code);
         if (neverRan) throw helperError("t3_unavailable", "T3 did not accept the message");
         if (commandFailed(result)) {
-          throw helperError(
-            "delivery_unknown",
-            "Delivery unknown — check the thread before resending"
-          );
+          throw helperError("delivery_unknown", DELIVERY_UNKNOWN_MESSAGE);
         }
 
         const receipt = t3CliSendReceiptSchema.safeParse(parseJson(result.stdout));
         if (!receipt.success || receipt.data.threadId !== args.threadId) {
-          throw helperError(
-            "delivery_unknown",
-            "Delivery unknown — check the thread before resending"
-          );
+          throw helperError("delivery_unknown", DELIVERY_UNKNOWN_MESSAGE);
         }
         return {
           threadId: args.threadId,
@@ -152,7 +132,14 @@ export function createT3Capability({
 
     async getReply(args) {
       await requireThread(args.threadId);
-      const result = await run(["thread", "show", args.threadId, "--json", "--messages", "20"]);
+      const result = await run([
+        "thread",
+        "show",
+        args.threadId,
+        "--json",
+        "--messages",
+        REPLY_HISTORY_MESSAGES,
+      ]);
       if (commandFailed(result)) unavailable("could not read T3 thread");
       const parsed = t3CliShowSchema.safeParse(parseJson(result.stdout));
       if (!parsed.success) unavailable("unexpected T3 thread output");
@@ -161,8 +148,15 @@ export function createT3Capability({
       return {
         threadId: args.threadId,
         state: parsed.data.thread.status ?? "unknown",
-        reply: latest === null ? null : { text: truncate(latest.text ?? "", 1500) },
+        reply: latest === null ? null : { text: truncate(latest.text ?? "", MAX_REPLY_CHARS) },
       };
+    },
+
+    async doctor() {
+      const version = await runner([t3Bin, "--version"], { timeoutMs: DOCTOR_TIMEOUT_MS });
+      if (commandFailed(version)) return [{ name: "t3", ok: false, detail: "t3 --version failed" }];
+      const firstLine = version.stdout.trim().split("\n")[0];
+      return [{ name: "t3", ok: true, detail: firstLine || "t3 --version succeeded" }];
     },
   };
 }
