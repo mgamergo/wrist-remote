@@ -6,7 +6,14 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/dist", "!**/node_modules", "!docs/design", "!docs/protocol.schema.json"]
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/node_modules",
+      "!docs/design",
+      "!docs/protocol.schema.json",
+      "!.github/ISSUE_TEMPLATE"
+    ]
   },
   "formatter": {
     "enabled": true,
