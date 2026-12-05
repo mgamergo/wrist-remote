@@ -1,5 +1,5 @@
 [Unit]
-Description=Zepp PC Remote helper
+Description=Wrist Remote helper
 After=network-online.target
 
 [Service]

@@ -10,7 +10,7 @@ flowchart LR
   contract["packages/contract\nprotocol v2 schemas"]
   helper["apps/helper\nHTTP + idempotency + capabilities"]
   cli["apps/cli\nreference client"]
-  external["Ubuntu / T3 CLI / SQLite"]
+  external["Linux session / T3 CLI / SQLite"]
 
   watch -->|"type-only contract imports"| contract
   watch --> side
@@ -26,7 +26,11 @@ flowchart LR
 1. **`packages/contract`** is the bottom layer. It owns protocol constants, envelopes, error codes, operation names, zod/mini schemas, inferred types, and the JSON Schema emitter. It has no dependency on any app or client package.
 2. **`packages/client-core`** depends only on the contract. It defines the narrow `Transport` interface, typed `RpcClient`, HTTP transport, request-id generation, display messages, and formatting utilities. It does not know about Zepp, T3, Linux, or the helper implementation.
 3. **Apps depend downward only** (`contract` ← `client-core` ← apps). Apps do not depend on one another. Shared logic should move down into a package rather than be copied between apps.
-4. **`apps/helper`** adapts the contract to local capabilities. HTTP/auth/idempotency live outside the capability implementations; `capabilities/system` and `capabilities/t3` are isolated behind explicit interfaces and a command runner. This keeps `loginctl`, `/proc`, `/sys`, and the T3 CLI replaceable in tests.
+4. **`apps/helper`** adapts the contract to local capabilities. HTTP, auth and idempotency (`http/`, `rpc/`) know nothing about the OS or T3. Features live in `capabilities/`, each behind an interface:
+   - `system/index.ts` defines `SystemCapability` (`status`, `lockScreen`, `doctor`) and picks an implementation by `process.platform`. `system/linux/` is the only one today; any other host fails fast with a clear message.
+   - `t3/index.ts` defines `T3Capability` (`listThreads`, `sendPrompt`, `getReply`, `doctor`). `t3/cli.ts` drives the T3 CLI; `disabledT3Capability` is used when `t3Project` is unset.
+   - `capabilities/index.ts` is the only composition root. It builds capabilities from config and maps every protocol operation to one, so a new operation fails to compile until it is wired.
+   - External commands go through the injected `CommandRunner`, so `loginctl`, `/proc`, `/sys` and the T3 CLI are replaceable in tests.
 5. **`apps/cli`** is the reference client: create a transport, call `RpcClient`, format results. New client platforms should look like it.
 6. **`apps/zepp` is split deliberately**:
    - watch pages use ZML and call the Side Service through a tiny `Transport` adapter;
